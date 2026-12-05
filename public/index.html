@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MrBeast OmniChat — Multilingual Creator Intelligence</title>
+  <link id="app-favicon" rel="icon" type="image/svg+xml" href="/assets/logo-beast.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <button id="brand-logo-btn" class="brand-logo-btn" type="button" title="Customize website logo">
+          <img id="brand-logo-img" src="/assets/logo-beast.svg" alt="MrBeast OmniChat logo" />
+        </button>
+        <div>
+          <h1 id="brand-title">MrBeast OmniChat</h1>
+          <p class="subtitle">Omnichannel Collector (17 YouTube Channels + Verified Socials) • Universal Language & Voice AI</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="logo-studio-btn" class="btn btn-subtle" type="button" title="Change or upload logo">
+          ✦ Logo
+        </button>
+        <label class="theme-picker" for="theme-select">
+          <span>Theme</span>
+          <select id="theme-select" aria-label="Background theme">
+            <option value="default">Dark Slate</option>
+            <option value="gradient-neon">Neon Beast Gradient</option>
+            <option value="gradient-aurora">Aurora Emerald Gradient</option>
+            <option value="gradient-sunset">Sunset Beast Gradient</option>
+          </select>
+        </label>
+        <span id="ai-mode-pill" class="pill pill-muted">Checking engine...</span>
+        <span id="sync-status-pill" class="pill pill-muted">Not synced</span>
+        <button id="sync-btn" class="btn btn-primary" type="button">
+          <span class="btn-icon">⟳</span> Sync Live Data
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="sidebar">
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Verified Platforms</h2>
+            <span class="badge">Wikidata Q57618112</span>
+          </div>
+          <div id="platforms-list" class="platforms-list"></div>
+        </section>
+
+        <section class="panel channels-panel">
+          <div class="panel-header">
+            <h2>YouTube Channels</h2>
+            <span id="channels-count" class="badge">17</span>
+          </div>
+          <div class="filter-tabs" role="tablist">
+            <button class="tab active" data-filter="all" type="button">All</button>
+            <button class="tab" data-filter="core" type="button">Core</button>
+            <button class="tab" data-filter="language" type="button">Language</button>
+          </div>
+          <div id="channels-list" class="channels-list"></div>
+        </section>
+      </aside>
+
+      <section class="chat-area">
+        <div class="chat-controls">
+          <div class="control-group">
+            <label for="language-select">Chat & Voice Language</label>
+            <select id="language-select"></select>
+          </div>
+
+          <div class="control-group inline-controls">
+            <label class="toggle-label">
+              <input id="tts-toggle" type="checkbox" checked />
+              <span>Auto-Speak Replies (TTS)</span>
+            </label>
+            <span id="detected-lang-pill" class="pill pill-accent">Detected: Auto</span>
+          </div>
+        </div>
+
+        <div class="quick-prompts" id="quick-prompts">
+          <button class="chip" data-lang="en" data-prompt="List all verified MrBeast social media accounts and YouTube language channels." type="button">🇺🇸 All Accounts & Channels</button>
+          <button class="chip" data-lang="hi" data-prompt="MrBeast के सभी YouTube चैनल, Instagram और सबसे नए वीडियो के बारे में बताओ।" type="button">🇮🇳 हिन्दी में पूछें</button>
+          <button class="chip" data-lang="es" data-prompt="¿Cuáles son todos los canales de YouTube en español y redes sociales oficiales de MrBeast?" type="button">🇪🇸 Preguntar en Español</button>
+          <button class="chip" data-lang="pt" data-prompt="Quais são os canais do MrBeast no Brasil e suas redes sociais verificadas?" type="button">🇧🇷 Perguntar em Português</button>
+          <button class="chip" data-lang="ar" data-prompt="ما هي جميع قنوات MrBeast وحساباته الموثقة على يوتيوب وإنستغرام وتويتر؟" type="button">🇸🇦 اسأل بالعربية</button>
+          <button class="chip" data-lang="fr" data-prompt="Quelles sont toutes les chaînes YouTube et comptes officiels de MrBeast ?" type="button">🇫🇷 Demander en Français</button>
+          <button class="chip" data-lang="ja" data-prompt="MrBeastの公式YouTubeチャンネルとSNSアカウントをすべて教えてください。" type="button">🇯🇵 日本語で質問</button>
+        </div>
+
+        <div id="chat-messages" class="chat-messages" aria-live="polite">
+          <div class="message bot">
+            <div class="message-meta">
+              <span class="sender">MrBeast OmniChat</span>
+              <span class="lang-tag">Universal Multilingual</span>
+            </div>
+            <div class="message-body">
+              <p>Welcome! I collect verified data on <strong>MrBeast (Jimmy Donaldson)</strong> across all <strong>17 official YouTube channels</strong> (including Spanish, Portuguese, Hindi, French, and Russian channels + multi-language audio tracks), <strong>Instagram</strong>, <strong>X/Twitter</strong>, <strong>Facebook</strong>, <strong>Threads</strong>, <strong>Twitch</strong>, and <strong>Wikipedia/Wikidata</strong>.</p>
+              <p>Type or click the <strong>Microphone</strong> to speak in <em>any</em> language — I will automatically detect your language, reply in that exact language, and speak back in the same language.</p>
+            </div>
+          </div>
+        </div>
+
+        <form id="chat-form" class="chat-composer">
+          <button id="mic-btn" class="btn btn-mic" type="button" title="Speak in your language">
+            🎤 <span id="mic-label">Speak</span>
+          </button>
+          <input
+            id="chat-input"
+            type="text"
+            placeholder="Ask anything about MrBeast in any language (English, हिन्दी, Español, العربية, Français, 日本語...)"
+            autocomplete="off"
+            required
+          />
+          <button id="send-btn" class="btn btn-primary" type="submit">Send</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <div id="channel-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title">Channel Details</h3>
+        <button id="modal-close" class="btn-close" type="button">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="logo-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Brand & Logo System</h3>
+        <button id="logo-modal-close" class="btn-close" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="logo-preview-row">
+          <img id="logo-preview-img" class="logo-preview-img" src="/assets/logo-beast.svg" alt="Logo preview" />
+          <div class="logo-name-wrap">
+            <label for="brand-name-input">Website Brand Title</label>
+            <input id="brand-name-input" type="text" maxlength="40" value="MrBeast OmniChat" />
+          </div>
+        </div>
+
+        <div>
+          <p class="section-label">Built-in Logo Marks</p>
+          <div class="logo-presets">
+            <button class="logo-preset-btn" data-logo="/assets/logo-beast.svg" type="button">
+              <img src="/assets/logo-beast.svg" alt="Beast Crest" />
+              <span>Beast Crest</span>
+            </button>
+            <button class="logo-preset-btn" data-logo="/assets/logo-globe.svg" type="button">
+              <img src="/assets/logo-globe.svg" alt="Global Voice" />
+              <span>Global Voice</span>
+            </button>
+            <button class="logo-preset-btn" data-logo="/assets/logo-bolt.svg" type="button">
+              <img src="/assets/logo-bolt.svg" alt="Electric Bolt" />
+              <span>Electric Bolt</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="logo-upload-row">
+          <label class="btn" for="logo-upload-input">Upload Custom Logo (PNG/SVG/JPG)</label>
+          <input id="logo-upload-input" type="file" accept="image/*" hidden />
+          <button id="logo-reset-btn" class="btn" type="button">Reset Default</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

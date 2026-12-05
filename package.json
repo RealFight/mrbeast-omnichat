@@ -1,0 +1,14 @@
+{
+  "name": "mrbeast-omnichat",
+  "version": "1.0.0",
+  "description": "Multilingual MrBeast Omnichannel Data Collector & Voice/Text AI Chatbot",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "sync": "node src/collector/cli.js",
+    "test": "node --test test/app.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
