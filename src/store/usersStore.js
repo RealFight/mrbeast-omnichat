@@ -214,6 +214,8 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
       email: user.email,
       role: user.role,
       tier: quota.tier,
+      authProvider: user.authProvider || 'password',
+      picture: user.picture || null,
       subscriptionExpiresAt: user.subscriptionExpiresAt || null,
       createdAt: user.createdAt,
       quota
@@ -253,6 +255,48 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
       role: cleanRole,
       tier: 'free',
       passwordHash: hashPassword(password),
+      subscriptionExpiresAt: null,
+      permanentChatsUsed: 0,
+      weeklyChatsUsed: 0,
+      weeklyWindowStartedAt: now.toISOString(),
+      dailyChats: {},
+      createdAt: now.toISOString()
+    };
+
+    state.users.push(user);
+    saveToDisk();
+    return { user, token: signSessionToken(user.id) };
+  }
+
+  function signInWithGoogle({ email, name = '', googleSub, picture = null, role = 'user', now = new Date() }) {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!normalizedEmail) {
+      throw new Error('Google account did not return an email address.');
+    }
+    const cleanRole = role === 'creator' ? 'creator' : 'user';
+    let user = findByEmail(normalizedEmail);
+
+    if (user) {
+      user.googleSub = googleSub || user.googleSub;
+      user.picture = picture || user.picture || null;
+      user.authProvider = user.passwordHash ? `${user.authProvider || 'password'}+google` : 'google';
+      if (cleanRole !== user.role) {
+        user.role = cleanRole;
+      }
+      saveToDisk();
+      return { user, token: signSessionToken(user.id) };
+    }
+
+    user = {
+      id: crypto.randomUUID(),
+      email: normalizedEmail,
+      name: String(name || normalizedEmail.split('@')[0]).trim(),
+      role: cleanRole,
+      tier: 'free',
+      authProvider: 'google',
+      googleSub,
+      picture,
+      passwordHash: null,
       subscriptionExpiresAt: null,
       permanentChatsUsed: 0,
       weeklyChatsUsed: 0,
@@ -339,6 +383,7 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
     verifySessionToken,
     sanitizeUser,
     registerOrSignIn,
+    signInWithGoogle,
     checkChatAllowed,
     recordChatUsage,
     activateSubscriptionPlan

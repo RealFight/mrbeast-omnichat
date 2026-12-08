@@ -8,6 +8,7 @@ import { SUPPORTED_LANGUAGES } from './nlp/language.js';
 import { generateChatResponse } from './nlp/chatbot.js';
 import { createUsersStore, PRICING_PLANS, USERS_DB_PATH } from './store/usersStore.js';
 import { createCheckout, verifyStripeCheckoutSession } from './billing/payments.js';
+import { verifyGoogleIdToken } from './auth/googleAuth.js';
 
 loadEnv();
 
@@ -87,7 +88,11 @@ function serveStatic(reqPath, res) {
 /**
  * Creates the HTTP server instance (exported for testing).
  */
-export function createAppServer({ env = process.env, usersDbPath = USERS_DB_PATH } = {}) {
+export function createAppServer({
+  env = process.env,
+  usersDbPath = USERS_DB_PATH,
+  verifyGoogleToken = verifyGoogleIdToken
+} = {}) {
   let kbCache = loadKnowledgeBase();
   let syncInProgress = null;
   const usersStore = createUsersStore(usersDbPath, env.SESSION_SECRET || null);
@@ -115,7 +120,8 @@ export function createAppServer({ env = process.env, usersDbPath = USERS_DB_PATH
             youtubeApiV3: Boolean(env.YOUTUBE_API_KEY),
             xApiV2: Boolean(env.X_BEARER_TOKEN),
             metaGraphApi: Boolean(env.META_ACCESS_TOKEN),
-            stripeBilling: Boolean(env.STRIPE_SECRET_KEY)
+            stripeBilling: Boolean(env.STRIPE_SECRET_KEY),
+            googleSignIn: Boolean(env.GOOGLE_CLIENT_ID)
           }
         });
       }
@@ -126,6 +132,7 @@ export function createAppServer({ env = process.env, usersDbPath = USERS_DB_PATH
           user: usersStore.sanitizeUser(currentUser),
           pricing: PRICING_PLANS,
           paymentMode: env.STRIPE_SECRET_KEY ? 'stripe' : 'sandbox',
+          googleClientId: env.GOOGLE_CLIENT_ID || null,
           creatorContactEmail: env.OWNER_EMAIL || null,
           supportEmail: env.SUPPORT_EMAIL || null
         });
@@ -179,6 +186,33 @@ export function createAppServer({ env = process.env, usersDbPath = USERS_DB_PATH
           { ok: true },
           { 'Set-Cookie': buildSessionCookie('', 0) }
         );
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/auth/google') {
+        if (!env.GOOGLE_CLIENT_ID) {
+          return sendJson(res, 503, {
+            error: 'Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID in environment variables.'
+          });
+        }
+        const body = await readJsonBody(req);
+        try {
+          const profile = await verifyGoogleToken(body.credential, env.GOOGLE_CLIENT_ID);
+          const { user, token } = usersStore.signInWithGoogle({
+            email: profile.email,
+            name: profile.name,
+            googleSub: profile.sub,
+            picture: profile.picture,
+            role: body.role
+          });
+          return sendJson(
+            res,
+            200,
+            { user: usersStore.sanitizeUser(user) },
+            { 'Set-Cookie': buildSessionCookie(token) }
+          );
+        } catch (err) {
+          return sendJson(res, 401, { error: err.message });
+        }
       }
 
       if (req.method === 'POST' && url.pathname === '/api/billing/create-checkout') {

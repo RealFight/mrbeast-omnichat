@@ -217,6 +217,67 @@ test('HTTP server enforces free limits and upgrades to Basic ($25) and Pro ($45)
       assert.equal(imgRes.status, 200);
       assert.equal(imgRes.headers.get('content-type'), 'image/png');
     }
+
+    // 4. Google Sign-In returns 503 when GOOGLE_CLIENT_ID is unconfigured
+    const gUnconf = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: 'fake-token', role: 'user' })
+    });
+    assert.equal(gUnconf.status, 503);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('POST /api/auth/google verifies token, creates user with selected role, and issues session cookie', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mrbeast-google-test-'));
+  const tmpUsersDb = path.join(tmpDir, 'users-db.json');
+  const server = createAppServer({
+    env: { GOOGLE_CLIENT_ID: 'test-client-id.apps.googleusercontent.com' },
+    usersDbPath: tmpUsersDb,
+    verifyGoogleToken: async (token, clientId) => {
+      assert.equal(token, 'valid-google-jwt');
+      assert.equal(clientId, 'test-client-id.apps.googleusercontent.com');
+      return {
+        sub: 'google-sub-123',
+        email: 'divkrshgaming@gmail.com',
+        name: 'Divkrsh Gaming',
+        picture: 'https://example.com/avatar.png'
+      };
+    }
+  });
+
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const meRes = await fetch(`${baseUrl}/api/auth/me`);
+    const meData = await meRes.json();
+    assert.equal(meData.googleClientId, 'test-client-id.apps.googleusercontent.com');
+
+    const gRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: 'valid-google-jwt', role: 'creator' })
+    });
+    assert.equal(gRes.status, 200);
+    const gData = await gRes.json();
+    assert.equal(gData.user.email, 'divkrshgaming@gmail.com');
+    assert.equal(gData.user.role, 'creator');
+    assert.equal(gData.user.authProvider, 'google');
+    assert.equal(gData.user.picture, 'https://example.com/avatar.png');
+    assert.equal(gData.user.quota.limit, 5);
+
+    const cookie = extractCookie(gRes.headers.get('set-cookie'));
+    const chatRes = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ message: 'Tell me about MrBeast' })
+    });
+    assert.equal(chatRes.status, 200);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -11,6 +11,7 @@ const state = {
   isRecording: false,
   user: null,
   paymentMode: 'sandbox',
+  googleClientId: null,
   pricing: null,
   selectedRole: 'user',
   authMode: 'register'
@@ -55,6 +56,9 @@ const el = {
   authPassword: document.getElementById('auth-password'),
   authError: document.getElementById('auth-error'),
   authSubmitBtn: document.getElementById('auth-submit-btn'),
+  googleGisBtn: document.getElementById('google-gis-btn'),
+  googleFallbackBtn: document.getElementById('google-fallback-btn'),
+  userAvatarImg: document.getElementById('user-avatar-img'),
   welcomeUserTitle: document.getElementById('welcome-user-title'),
   welcomeUserMeta: document.getElementById('welcome-user-meta'),
   homeQuotaText: document.getElementById('home-quota-text'),
@@ -359,6 +363,13 @@ function renderAuthState() {
   el.homePlanBadge.textContent = q.planLabel || (user.role === 'creator' ? 'Free Creator' : 'Free User');
   el.welcomeUserTitle.textContent = `Welcome, ${user.name}`;
   el.welcomeUserMeta.textContent = `${user.email} • Role: ${user.role.toUpperCase()}`;
+
+  if (user.picture && el.userAvatarImg) {
+    el.userAvatarImg.src = user.picture;
+    el.userAvatarImg.classList.remove('hidden');
+  } else if (el.userAvatarImg) {
+    el.userAvatarImg.classList.add('hidden');
+  }
 }
 
 function openBillingModal(customDesc = null) {
@@ -439,11 +450,68 @@ async function startCheckout(plan) {
   }
 }
 
+async function handleGoogleCredentialResponse(response) {
+  el.authError.classList.add('hidden');
+  try {
+    const res = await fetch('/api/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        credential: response.credential,
+        role: state.selectedRole
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      el.authError.textContent = data.error || 'Google Sign-In failed.';
+      el.authError.classList.remove('hidden');
+      return;
+    }
+    state.user = data.user;
+    renderAuthState();
+    showView('workspace');
+  } catch (err) {
+    el.authError.textContent = err.message || 'Google Sign-In failed.';
+    el.authError.classList.remove('hidden');
+  }
+}
+
+function initGoogleSignInButton() {
+  if (!state.googleClientId) {
+    el.googleGisBtn?.classList.add('hidden');
+    el.googleFallbackBtn?.classList.remove('hidden');
+    return;
+  }
+
+  const tryRender = (attempts = 0) => {
+    if (window.google?.accounts?.id) {
+      window.google.accounts.id.initialize({
+        client_id: state.googleClientId,
+        callback: handleGoogleCredentialResponse
+      });
+      el.googleGisBtn.innerHTML = '';
+      window.google.accounts.id.renderButton(el.googleGisBtn, {
+        theme: 'outline',
+        size: 'large',
+        shape: 'pill',
+        text: 'continue_with',
+        width: 340
+      });
+      el.googleGisBtn.classList.remove('hidden');
+      el.googleFallbackBtn.classList.add('hidden');
+    } else if (attempts < 20) {
+      setTimeout(() => tryRender(attempts + 1), 250);
+    }
+  };
+  tryRender();
+}
+
 async function refreshAuthMe() {
   const res = await fetch('/api/auth/me');
   const data = await res.json();
   state.user = data.user || null;
   state.paymentMode = data.paymentMode || 'sandbox';
+  state.googleClientId = data.googleClientId || null;
   state.pricing = data.pricing || null;
 
   if (data.creatorContactEmail || data.supportEmail) {
@@ -455,6 +523,7 @@ async function refreshAuthMe() {
   }
 
   renderAuthState();
+  initGoogleSignInButton();
 }
 
 async function refreshHealthAndKb() {
@@ -802,6 +871,16 @@ function setupAuthAndBilling() {
 
   el.payBasicBtn.addEventListener('click', () => startCheckout('basic'));
   el.payProBtn.addEventListener('click', () => startCheckout('pro'));
+
+  el.googleFallbackBtn?.addEventListener('click', () => {
+    if (state.googleClientId && window.google?.accounts?.id) {
+      window.google.accounts.id.prompt();
+      return;
+    }
+    el.authError.textContent =
+      'Google Sign-In requires GOOGLE_CLIENT_ID in environment variables (Google Cloud OAuth Client ID for Web).';
+    el.authError.classList.remove('hidden');
+  });
 
   updateAuthFormLabels();
 }
