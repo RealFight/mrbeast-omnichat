@@ -207,10 +207,9 @@ export function createAppServer({ env = process.env, usersDbPath = USERS_DB_PATH
           return sendJson(res, 401, { error: 'Please sign in first.' });
         }
         const body = await readJsonBody(req);
-        const updatedUser =
-          body.plan === 'creator_monthly'
-            ? usersStore.activateCreatorSubscription(currentUser.id, { provider: 'sandbox' })
-            : usersStore.activateSameDayPass(currentUser.id, undefined, { provider: 'sandbox' });
+        const updatedUser = usersStore.activateSubscriptionPlan(currentUser.id, body.plan, {
+          provider: 'sandbox'
+        });
         return sendJson(res, 200, { ok: true, user: updatedUser });
       }
 
@@ -227,16 +226,10 @@ export function createAppServer({ env = process.env, usersDbPath = USERS_DB_PATH
         if (verified.userId && verified.userId !== currentUser.id) {
           return sendJson(res, 403, { error: 'Checkout session belongs to another user.' });
         }
-        const updatedUser =
-          verified.plan === 'creator_monthly'
-            ? usersStore.activateCreatorSubscription(currentUser.id, {
-                provider: 'stripe',
-                reference: verified.reference
-              })
-            : usersStore.activateSameDayPass(currentUser.id, verified.todayKey, {
-                provider: 'stripe',
-                reference: verified.reference
-              });
+        const updatedUser = usersStore.activateSubscriptionPlan(currentUser.id, verified.plan, {
+          provider: 'stripe',
+          reference: verified.reference
+        });
         return sendJson(res, 200, { ok: true, user: updatedUser });
       }
 
@@ -274,10 +267,15 @@ export function createAppServer({ env = process.env, usersDbPath = USERS_DB_PATH
 
         const gate = usersStore.checkChatAllowed(currentUser.id);
         if (!gate.allowed) {
-          const message =
-            gate.code === 'CREATOR_SUBSCRIPTION_REQUIRED'
-              ? `Creator access requires the $${PRICING_PLANS.CREATOR_MONTHLY_PRICE_USD}/month Creator Subscription.`
-              : `Daily limit of ${gate.quota.dailyLimit} chats reached for today. Purchase the $${PRICING_PLANS.SAME_DAY_PASS_PRICE_USD} Same-Day Pass (or upgrade to Creator) to continue chatting today.`;
+          let message;
+          if (gate.code === 'BASIC_LIMIT_REACHED') {
+            message = `Basic Tier daily limit (${gate.quota.limit} chats/day) reached. Upgrade to Pro ($${PRICING_PLANS.PRO_MONTHLY_PRICE_USD}/month) for unlimited chats.`;
+          } else if (currentUser.role === 'creator') {
+            message = `You used all ${PRICING_PLANS.CREATOR_FREE_PERMANENT_CHATS} permanent free Creator chats. Upgrade to Basic ($${PRICING_PLANS.BASIC_MONTHLY_PRICE_USD}/mo) or Pro ($${PRICING_PLANS.PRO_MONTHLY_PRICE_USD}/mo) to continue.`;
+          } else {
+            const resetDate = gate.quota.resetAt ? gate.quota.resetAt.slice(0, 10) : 'next week';
+            message = `You used all ${PRICING_PLANS.USER_WEEKLY_FREE_CHATS} temporary free chats for this 1-week window (resets ${resetDate}). Upgrade to Basic ($${PRICING_PLANS.BASIC_MONTHLY_PRICE_USD}/mo) or Pro ($${PRICING_PLANS.PRO_MONTHLY_PRICE_USD}/mo) to continue now.`;
+          }
 
           return sendJson(res, gate.status, {
             code: gate.code,

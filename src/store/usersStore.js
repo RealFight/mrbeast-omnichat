@@ -6,14 +6,18 @@ import { ROOT_DIR } from '../config/env.js';
 export const USERS_DB_PATH = path.join(ROOT_DIR, 'data', 'users-db.json');
 
 export const PRICING_PLANS = {
-  USER_DAILY_CHAT_LIMIT: 5,
-  CREATOR_DAILY_CHAT_LIMIT: 50,
-  CREATOR_MONTHLY_PRICE_USD: 25,
-  SAME_DAY_PASS_PRICE_USD: 2.99
+  CREATOR_FREE_PERMANENT_CHATS: 5,
+  USER_WEEKLY_FREE_CHATS: 10,
+  USER_WINDOW_DAYS: 7,
+  BASIC_MONTHLY_PRICE_USD: 25,
+  BASIC_DAILY_CHAT_LIMIT: 100,
+  PRO_MONTHLY_PRICE_USD: 45
 };
 
+const ONE_WEEK_MS = PRICING_PLANS.USER_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+
 export function getTodayKey(date = new Date()) {
-  return date.toISOString().slice(0, 10); // YYYY-MM-DD UTC
+  return date.toISOString().slice(0, 10);
 }
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -31,7 +35,7 @@ function verifyPassword(password, storedHash) {
 }
 
 export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride = null) {
-  let state = loadFromDisk();
+  const state = loadFromDisk();
 
   function loadFromDisk() {
     if (fs.existsSync(dbPath)) {
@@ -43,7 +47,7 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
           payments: Array.isArray(parsed.payments) ? parsed.payments : []
         };
       } catch {
-        // Fall through to fresh store
+        // Fall through
       }
     }
     return {
@@ -102,51 +106,121 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
     return state.users.find((u) => u.id === id) || null;
   }
 
-  function getUsageStatus(user, todayKey = getTodayKey()) {
-    const dailyUsed = Number(user.dailyChats?.[todayKey] || 0);
-    const sameDayPassActive = Boolean(user.sameDayPasses?.[todayKey]);
-    const subscriptionActive =
-      user.role === 'creator' &&
-      user.subscriptionStatus === 'active' &&
-      (!user.subscriptionExpiresAt || new Date(user.subscriptionExpiresAt) > new Date());
+  function normalizeUserQuotaState(user, now = new Date()) {
+    let changed = false;
 
-    const dailyLimit =
-      user.role === 'creator'
-        ? PRICING_PLANS.CREATOR_DAILY_CHAT_LIMIT
-        : PRICING_PLANS.USER_DAILY_CHAT_LIMIT;
+    // Normalize tier if expired
+    const activePaidTier =
+      (user.tier === 'basic' || user.tier === 'pro') &&
+      (!user.subscriptionExpiresAt || new Date(user.subscriptionExpiresAt) > now)
+        ? user.tier
+        : 'free';
 
-    const needsCreatorSubscription = user.role === 'creator' && !subscriptionActive;
-    const limitReached = !sameDayPassActive && dailyUsed >= dailyLimit;
-    const remainingToday = sameDayPassActive ? Infinity : Math.max(0, dailyLimit - dailyUsed);
+    if (user.tier && user.tier !== 'free' && activePaidTier === 'free') {
+      user.tier = 'free';
+      changed = true;
+    }
+    if (!user.tier) {
+      user.tier = 'free';
+      changed = true;
+    }
+
+    // Reset 1-week temporary free window for User role when 7 days have elapsed
+    if (user.role === 'user') {
+      const startedAt = user.weeklyWindowStartedAt ? new Date(user.weeklyWindowStartedAt) : null;
+      if (!startedAt || now.getTime() - startedAt.getTime() >= ONE_WEEK_MS) {
+        user.weeklyWindowStartedAt = now.toISOString();
+        user.weeklyChatsUsed = 0;
+        changed = true;
+      }
+    }
+
+    if (changed) saveToDisk();
+    return activePaidTier;
+  }
+
+  function getUsageStatus(user, now = new Date()) {
+    const tier = normalizeUserQuotaState(user, now);
+    const todayKey = getTodayKey(now);
+
+    if (tier === 'pro') {
+      return {
+        tier: 'pro',
+        planLabel: 'Pro ($45/mo)',
+        used: Number(user.dailyChats?.[todayKey] || 0),
+        limit: 'unlimited',
+        remaining: 'unlimited',
+        limitType: 'unlimited',
+        resetAt: null,
+        limitReached: false
+      };
+    }
+
+    if (tier === 'basic') {
+      const usedToday = Number(user.dailyChats?.[todayKey] || 0);
+      const limit = PRICING_PLANS.BASIC_DAILY_CHAT_LIMIT;
+      return {
+        tier: 'basic',
+        planLabel: 'Basic ($25/mo)',
+        used: usedToday,
+        limit,
+        remaining: Math.max(0, limit - usedToday),
+        limitType: 'daily',
+        resetAt: null,
+        limitReached: usedToday >= limit
+      };
+    }
+
+    // Free Tier
+    if (user.role === 'creator') {
+      const used = Number(user.permanentChatsUsed || 0);
+      const limit = PRICING_PLANS.CREATOR_FREE_PERMANENT_CHATS;
+      return {
+        tier: 'free',
+        planLabel: 'Free Creator (5 permanent)',
+        used,
+        limit,
+        remaining: Math.max(0, limit - used),
+        limitType: 'permanent',
+        resetAt: null,
+        limitReached: used >= limit
+      };
+    }
+
+    // User Free Tier: 10 temporary chats with 1-week (7-day) gap
+    const used = Number(user.weeklyChatsUsed || 0);
+    const limit = PRICING_PLANS.USER_WEEKLY_FREE_CHATS;
+    const windowStart = new Date(user.weeklyWindowStartedAt || now);
+    const resetAt = new Date(windowStart.getTime() + ONE_WEEK_MS).toISOString();
 
     return {
-      todayKey,
-      dailyUsed,
-      dailyLimit,
-      remainingToday: sameDayPassActive ? 'unlimited' : remainingToday,
-      sameDayPassActive,
-      subscriptionActive,
-      needsCreatorSubscription,
-      limitReached
+      tier: 'free',
+      planLabel: 'Free User (10 / week)',
+      used,
+      limit,
+      remaining: Math.max(0, limit - used),
+      limitType: 'weekly',
+      resetAt,
+      limitReached: used >= limit
     };
   }
 
-  function sanitizeUser(user, todayKey = getTodayKey()) {
+  function sanitizeUser(user, now = new Date()) {
     if (!user) return null;
-    const quota = getUsageStatus(user, todayKey);
+    const quota = getUsageStatus(user, now);
     return {
       id: user.id,
       name: user.name,
       email: user.email,
       role: user.role,
-      subscriptionStatus: user.subscriptionStatus,
+      tier: quota.tier,
       subscriptionExpiresAt: user.subscriptionExpiresAt || null,
       createdAt: user.createdAt,
       quota
     };
   }
 
-  function registerOrSignIn({ email, password, name = '', role = 'user', mode = 'register' }) {
+  function registerOrSignIn({ email, password, name = '', role = 'user', mode = 'register', now = new Date() }) {
     const normalizedEmail = String(email || '').trim().toLowerCase();
     if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       throw new Error('Please enter a valid email address.');
@@ -161,7 +235,6 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
       if (!existing || !verifyPassword(password, existing.passwordHash)) {
         throw new Error('Invalid email or password.');
       }
-      // Allow switching active portal role when signing in if desired
       if (cleanRole !== existing.role) {
         existing.role = cleanRole;
         saveToDisk();
@@ -178,12 +251,14 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
       email: normalizedEmail,
       name: String(name || normalizedEmail.split('@')[0]).trim(),
       role: cleanRole,
+      tier: 'free',
       passwordHash: hashPassword(password),
-      subscriptionStatus: 'inactive',
       subscriptionExpiresAt: null,
+      permanentChatsUsed: 0,
+      weeklyChatsUsed: 0,
+      weeklyWindowStartedAt: now.toISOString(),
       dailyChats: {},
-      sameDayPasses: {},
-      createdAt: new Date().toISOString()
+      createdAt: now.toISOString()
     };
 
     state.users.push(user);
@@ -191,24 +266,15 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
     return { user, token: signSessionToken(user.id) };
   }
 
-  function checkChatAllowed(userId, todayKey = getTodayKey()) {
+  function checkChatAllowed(userId, now = new Date()) {
     const user = findById(userId);
     if (!user) return { allowed: false, code: 'UNAUTHORIZED', status: 401 };
 
-    const quota = getUsageStatus(user, todayKey);
-    if (quota.needsCreatorSubscription) {
-      return {
-        allowed: false,
-        code: 'CREATOR_SUBSCRIPTION_REQUIRED',
-        status: 402,
-        quota
-      };
-    }
-
+    const quota = getUsageStatus(user, now);
     if (quota.limitReached) {
       return {
         allowed: false,
-        code: 'DAILY_LIMIT_REACHED',
+        code: quota.tier === 'free' ? 'FREE_LIMIT_REACHED' : 'BASIC_LIMIT_REACHED',
         status: 402,
         quota
       };
@@ -217,62 +283,54 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
     return { allowed: true, user, quota };
   }
 
-  function recordChatUsage(userId, todayKey = getTodayKey()) {
+  function recordChatUsage(userId, now = new Date()) {
     const user = findById(userId);
     if (!user) return null;
+    const tier = normalizeUserQuotaState(user, now);
+    const todayKey = getTodayKey(now);
+
     if (!user.dailyChats) user.dailyChats = {};
     user.dailyChats[todayKey] = Number(user.dailyChats[todayKey] || 0) + 1;
+
+    if (tier === 'free') {
+      if (user.role === 'creator') {
+        user.permanentChatsUsed = Number(user.permanentChatsUsed || 0) + 1;
+      } else {
+        user.weeklyChatsUsed = Number(user.weeklyChatsUsed || 0) + 1;
+      }
+    }
+
     saveToDisk();
-    return sanitizeUser(user, todayKey);
+    return sanitizeUser(user, now);
   }
 
-  function activateCreatorSubscription(userId, paymentMeta = {}) {
+  function activateSubscriptionPlan(userId, plan = 'basic', paymentMeta = {}, now = new Date()) {
     const user = findById(userId);
     if (!user) throw new Error('User not found.');
-    user.role = 'creator';
-    user.subscriptionStatus = 'active';
-    const expires = new Date();
+    const cleanPlan = plan === 'pro' ? 'pro' : 'basic';
+
+    user.tier = cleanPlan;
+    const expires = new Date(now);
     expires.setDate(expires.getDate() + 30);
     user.subscriptionExpiresAt = expires.toISOString();
 
-    state.payments.push({
-      id: crypto.randomUUID(),
-      userId: user.id,
-      plan: 'creator_monthly',
-      amountUsd: PRICING_PLANS.CREATOR_MONTHLY_PRICE_USD,
-      provider: paymentMeta.provider || 'sandbox',
-      reference: paymentMeta.reference || null,
-      createdAt: new Date().toISOString()
-    });
-
-    saveToDisk();
-    return sanitizeUser(user);
-  }
-
-  function activateSameDayPass(userId, todayKey = getTodayKey(), paymentMeta = {}) {
-    const user = findById(userId);
-    if (!user) throw new Error('User not found.');
-    if (!user.sameDayPasses) user.sameDayPasses = {};
-    user.sameDayPasses[todayKey] = {
-      activatedAt: new Date().toISOString(),
-      amountUsd: PRICING_PLANS.SAME_DAY_PASS_PRICE_USD,
-      provider: paymentMeta.provider || 'sandbox',
-      reference: paymentMeta.reference || null
-    };
+    const amountUsd =
+      cleanPlan === 'pro'
+        ? PRICING_PLANS.PRO_MONTHLY_PRICE_USD
+        : PRICING_PLANS.BASIC_MONTHLY_PRICE_USD;
 
     state.payments.push({
       id: crypto.randomUUID(),
       userId: user.id,
-      plan: 'same_day_pass',
-      todayKey,
-      amountUsd: PRICING_PLANS.SAME_DAY_PASS_PRICE_USD,
+      plan: cleanPlan,
+      amountUsd,
       provider: paymentMeta.provider || 'sandbox',
       reference: paymentMeta.reference || null,
-      createdAt: new Date().toISOString()
+      createdAt: now.toISOString()
     });
 
     saveToDisk();
-    return sanitizeUser(user, todayKey);
+    return sanitizeUser(user, now);
   }
 
   return {
@@ -283,7 +341,6 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
     registerOrSignIn,
     checkChatAllowed,
     recordChatUsage,
-    activateCreatorSubscription,
-    activateSameDayPass
+    activateSubscriptionPlan
   };
 }

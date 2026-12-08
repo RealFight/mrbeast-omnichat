@@ -1,25 +1,26 @@
-import { PRICING_PLANS, getTodayKey } from '../store/usersStore.js';
+import { PRICING_PLANS } from '../store/usersStore.js';
 
 /**
  * Payment adapter supporting live Stripe Checkout when STRIPE_SECRET_KEY is configured,
  * or clearly labeled Sandbox Test Checkout when Stripe keys are not yet configured.
  */
 export async function createCheckout({ user, plan, origin, env = process.env }) {
-  const cleanPlan = plan === 'creator_monthly' ? 'creator_monthly' : 'same_day_pass';
+  const cleanPlan = plan === 'pro' ? 'pro' : 'basic';
+  const amountUsd =
+    cleanPlan === 'pro'
+      ? PRICING_PLANS.PRO_MONTHLY_PRICE_USD
+      : PRICING_PLANS.BASIC_MONTHLY_PRICE_USD;
   const stripeKey = env.STRIPE_SECRET_KEY;
 
   if (!stripeKey) {
     return {
       mode: 'sandbox',
       plan: cleanPlan,
-      amountUsd:
-        cleanPlan === 'creator_monthly'
-          ? PRICING_PLANS.CREATOR_MONTHLY_PRICE_USD
-          : PRICING_PLANS.SAME_DAY_PASS_PRICE_USD,
+      amountUsd,
       description:
-        cleanPlan === 'creator_monthly'
-          ? 'Creator Plan ($25/month • 50 chats/day + full channel intelligence)'
-          : 'Same-Day Chat Continuation Pass ($2.99 • unlimited chats for today)'
+        cleanPlan === 'pro'
+          ? `Pro Tier ($${PRICING_PLANS.PRO_MONTHLY_PRICE_USD}/month • Unlimited chats + full Creator Intelligence)`
+          : `Basic Tier ($${PRICING_PLANS.BASIC_MONTHLY_PRICE_USD}/month • ${PRICING_PLANS.BASIC_DAILY_CHAT_LIMIT} chats/day)`
     };
   }
 
@@ -29,22 +30,17 @@ export async function createCheckout({ user, plan, origin, env = process.env }) 
   params.set('customer_email', user.email);
   params.set('metadata[userId]', user.id);
   params.set('metadata[plan]', cleanPlan);
-  params.set('metadata[todayKey]', getTodayKey());
-
-  if (cleanPlan === 'creator_monthly') {
-    params.set('mode', 'subscription');
-    params.set('line_items[0][quantity]', '1');
-    params.set('line_items[0][price_data][currency]', 'usd');
-    params.set('line_items[0][price_data][unit_amount]', String(PRICING_PLANS.CREATOR_MONTHLY_PRICE_USD * 100));
-    params.set('line_items[0][price_data][recurring][interval]', 'month');
-    params.set('line_items[0][price_data][product_data][name]', 'Mr. Beast Bot — Creator Subscription');
-  } else {
-    params.set('mode', 'payment');
-    params.set('line_items[0][quantity]', '1');
-    params.set('line_items[0][price_data][currency]', 'usd');
-    params.set('line_items[0][price_data][unit_amount]', String(Math.round(PRICING_PLANS.SAME_DAY_PASS_PRICE_USD * 100)));
-    params.set('line_items[0][price_data][product_data][name]', 'Mr. Beast Bot — Same-Day Unlimited Chat Pass');
-  }
+  params.set('mode', 'subscription');
+  params.set('line_items[0][quantity]', '1');
+  params.set('line_items[0][price_data][currency]', 'usd');
+  params.set('line_items[0][price_data][unit_amount]', String(amountUsd * 100));
+  params.set('line_items[0][price_data][recurring][interval]', 'month');
+  params.set(
+    'line_items[0][price_data][product_data][name]',
+    cleanPlan === 'pro'
+      ? 'Mr. Beast Bot — Pro Tier ($45/mo)'
+      : 'Mr. Beast Bot — Basic Tier ($25/mo)'
+  );
 
   const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
@@ -93,8 +89,7 @@ export async function verifyStripeCheckoutSession(sessionId, env = process.env) 
   }
   return {
     userId: session.metadata?.userId || null,
-    plan: session.metadata?.plan || 'same_day_pass',
-    todayKey: session.metadata?.todayKey || getTodayKey(),
+    plan: session.metadata?.plan === 'pro' ? 'pro' : 'basic',
     reference: session.id
   };
 }

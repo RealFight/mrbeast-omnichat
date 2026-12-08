@@ -5,11 +5,12 @@ A full-stack multilingual web application and omnichannel data collector for **M
 ## Features
 
 - **Landing Homepage + Dual Sign-In Portal**:
-  - **User Role**: Free tier with **5 chats/day** limit; crossing the daily limit triggers a Same-Day Continuation Pass (`$2.99`) or Creator upgrade (`$25/month`) paywall.
-  - **Creator Role (`$25/month` Subscription)**: Includes **50 chats/day**, Creator tools, and optional Same-Day Boost (`$2.99`) if daily limit is crossed.
+  - **Creator Role (Free Tier)**: Starts free with **5 permanent free chats** total before upgrading.
+  - **User Role (Free Tier)**: Starts free with **10 temporary free chats per 1-week window** (resets every 7 days).
+  - **Upgrade Tiers**: Crossing the free chat limit opens the upgrade modal for **Basic (`$25/month` • 100 chats/day)** or **Pro (`$45/month` • Unlimited chats)**.
   - Supports **Stripe Checkout** (`STRIPE_SECRET_KEY`) and clearly labeled **Sandbox Checkout** when Stripe keys are not set.
-- **Mr. Beast Bot Multi-Color Logo System**:
-  - Matching vector Beast + Lightning logos in 4 color variants (`Cyan`, `Pink`, `Gold`, `Emerald`) plus custom upload.
+- **Mr. Beast Bot Multi-Color Logo System + Light Gradient UI**:
+  - Original MrBeast logo + 4 Google Chrome color variants (`Cyan`, `Chrome Blue`, `Chrome Red`, `Chrome Gold`, `Chrome Green`) used in header, homepage, and browser tab favicon, paired with bright light-gradient themes.
 
 - **Verified Omnichannel Registry (`src/config/platforms.js`)**:
   - **17 Verified YouTube Channels** (cross-checked with Wikidata `Q57618112` and live RSS):

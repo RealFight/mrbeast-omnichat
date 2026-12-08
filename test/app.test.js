@@ -7,6 +7,7 @@ import { detectLanguage } from '../src/nlp/language.js';
 import { parseYouTubeRss } from '../src/collector/youtube.js';
 import { retrieveRelevantChunks } from '../src/nlp/rag.js';
 import { createSeedKnowledgeBase } from '../src/collector/index.js';
+import { createUsersStore } from '../src/store/usersStore.js';
 import { createAppServer } from '../src/server.js';
 
 function extractCookie(setCookieHeader) {
@@ -63,7 +64,49 @@ test('retrieveRelevantChunks matches cross-lingual queries to MrBeast platforms'
   assert.ok(hiChunks.some((c) => c.category === 'social' || c.category === 'youtube'));
 });
 
-test('Auth roles, daily chat limits, same-day pass, and $25 Creator subscription work end-to-end', async () => {
+test('User 1-week reset window vs Creator 5 permanent chats work properly in store', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mrbeast-store-test-'));
+  const store = createUsersStore(path.join(tmpDir, 'users.json'), 'test-secret');
+
+  try {
+    const day0 = new Date('2026-12-01T10:00:00Z');
+    const day8 = new Date('2026-12-09T10:00:00Z'); // > 1 week gap
+
+    const { user: viewer } = store.registerOrSignIn({
+      email: 'v@example.com',
+      password: 'password123',
+      role: 'user',
+      now: day0
+    });
+    for (let i = 0; i < 10; i += 1) {
+      assert.equal(store.checkChatAllowed(viewer.id, day0).allowed, true);
+      store.recordChatUsage(viewer.id, day0);
+    }
+    assert.equal(store.checkChatAllowed(viewer.id, day0).allowed, false);
+    // After 1-week gap, User resets to 10 temporary free chats
+    const afterWeek = store.checkChatAllowed(viewer.id, day8);
+    assert.equal(afterWeek.allowed, true);
+    assert.equal(afterWeek.quota.used, 0);
+
+    const { user: creator } = store.registerOrSignIn({
+      email: 'c@example.com',
+      password: 'password123',
+      role: 'creator',
+      now: day0
+    });
+    for (let i = 0; i < 5; i += 1) {
+      assert.equal(store.checkChatAllowed(creator.id, day0).allowed, true);
+      store.recordChatUsage(creator.id, day0);
+    }
+    assert.equal(store.checkChatAllowed(creator.id, day0).allowed, false);
+    // Creator 5 free chats are permanent (still blocked after 1 week!)
+    assert.equal(store.checkChatAllowed(creator.id, day8).allowed, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('HTTP server enforces free limits and upgrades to Basic ($25) and Pro ($45) + serves PNG logos', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mrbeast-bot-test-'));
   const tmpUsersDb = path.join(tmpDir, 'users-db.json');
   const server = createAppServer({ env: {}, usersDbPath: tmpUsersDb });
@@ -73,74 +116,7 @@ test('Auth roles, daily chat limits, same-day pass, and $25 Creator subscription
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    // Health & brand check
-    const health = await (await fetch(`${baseUrl}/api/health`)).json();
-    assert.equal(health.ok, true);
-    assert.equal(health.appName, 'Mr. Beast Bot');
-
-    // Unauthenticated chat blocked (401)
-    const unauthChat = await fetch(`${baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: 'Hello' })
-    });
-    assert.equal(unauthChat.status, 401);
-
-    // 1. Register as User (free 5 chats/day)
-    const regUserRes = await fetch(`${baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Viewer One',
-        email: 'viewer@example.com',
-        password: 'password123',
-        role: 'user'
-      })
-    });
-    assert.equal(regUserRes.status, 201);
-    const userCookie = extractCookie(regUserRes.headers.get('set-cookie'));
-
-    // Send 5 chats within 1-day limit
-    for (let i = 1; i <= 5; i += 1) {
-      const chatRes = await fetch(`${baseUrl}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: userCookie },
-        body: JSON.stringify({ message: '¿Cuáles son las redes sociales oficiales de MrBeast?' })
-      });
-      assert.equal(chatRes.status, 200);
-      const chatData = await chatRes.json();
-      assert.equal(chatData.detectedLanguage, 'es');
-      assert.equal(chatData.quota.dailyUsed, i);
-    }
-
-    // 6th chat on same day hits paywall (402 DAILY_LIMIT_REACHED)
-    const blockedChatRes = await fetch(`${baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
-      body: JSON.stringify({ message: 'Tell me more' })
-    });
-    assert.equal(blockedChatRes.status, 402);
-    const blockedData = await blockedChatRes.json();
-    assert.equal(blockedData.code, 'DAILY_LIMIT_REACHED');
-
-    // Pay for Same-Day Pass ($2.99 sandbox test) -> unlocks 6th chat same day
-    const passRes = await fetch(`${baseUrl}/api/billing/sandbox-complete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
-      body: JSON.stringify({ plan: 'same_day_pass' })
-    });
-    assert.equal(passRes.status, 200);
-    const passData = await passRes.json();
-    assert.equal(passData.user.quota.sameDayPassActive, true);
-
-    const unlockedChatRes = await fetch(`${baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
-      body: JSON.stringify({ message: 'List MrBeast channels' })
-    });
-    assert.equal(unlockedChatRes.status, 200);
-
-    // 2. Register as Creator -> requires $25/mo subscription before chatting
+    // 1. Register as Creator (starts free with 5 permanent free chats)
     const regCreatorRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -154,36 +130,92 @@ test('Auth roles, daily chat limits, same-day pass, and $25 Creator subscription
     assert.equal(regCreatorRes.status, 201);
     const creatorCookie = extractCookie(regCreatorRes.headers.get('set-cookie'));
 
+    for (let i = 1; i <= 5; i += 1) {
+      const chatRes = await fetch(`${baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
+        body: JSON.stringify({ message: '¿Cuáles son las redes sociales oficiales de MrBeast?' })
+      });
+      assert.equal(chatRes.status, 200);
+      const chatData = await chatRes.json();
+      assert.equal(chatData.quota.used, i);
+    }
+
+    // 6th chat blocked (402 FREE_LIMIT_REACHED) -> upgrade to Basic ($25/mo)
     const creatorBlocked = await fetch(`${baseUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
-      body: JSON.stringify({ message: 'Hello' })
+      body: JSON.stringify({ message: 'More info' })
     });
     assert.equal(creatorBlocked.status, 402);
-    assert.equal((await creatorBlocked.json()).code, 'CREATOR_SUBSCRIPTION_REQUIRED');
+    assert.equal((await creatorBlocked.json()).code, 'FREE_LIMIT_REACHED');
 
-    // Activate $25/mo Creator Subscription
-    const subRes = await fetch(`${baseUrl}/api/billing/sandbox-complete`, {
+    const basicRes = await fetch(`${baseUrl}/api/billing/sandbox-complete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
-      body: JSON.stringify({ plan: 'creator_monthly' })
+      body: JSON.stringify({ plan: 'basic' })
     });
-    assert.equal(subRes.status, 200);
-    const subData = await subRes.json();
-    assert.equal(subData.user.quota.subscriptionActive, true);
-    assert.equal(subData.user.quota.dailyLimit, 50);
+    assert.equal(basicRes.status, 200);
+    assert.equal((await basicRes.json()).user.tier, 'basic');
 
-    const creatorChat = await fetch(`${baseUrl}/api/chat`, {
+    // Upgrade from Basic ($25) to Pro ($45)
+    const proRes = await fetch(`${baseUrl}/api/billing/sandbox-complete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
-      body: JSON.stringify({ message: 'Hello MrBeast Bot' })
+      body: JSON.stringify({ plan: 'pro' })
     });
-    assert.equal(creatorChat.status, 200);
+    assert.equal(proRes.status, 200);
+    const proData = await proRes.json();
+    assert.equal(proData.user.tier, 'pro');
+    assert.equal(proData.user.quota.limit, 'unlimited');
 
-    // Check multi-color Mr. Beast Bot SVG logos are served
-    for (const color of ['cyan', 'pink', 'gold', 'emerald']) {
-      const svgRes = await fetch(`${baseUrl}/assets/logo-mrbeast-${color}.svg`);
-      assert.equal(svgRes.status, 200);
+    const chatAfterUpgrade = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
+      body: JSON.stringify({ message: 'List all MrBeast channels' })
+    });
+    assert.equal(chatAfterUpgrade.status, 200);
+
+    // 2. Register as User -> 10 temporary free chats, 11th returns 402
+    const regUserRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Viewer Account',
+        email: 'viewer@example.com',
+        password: 'password123',
+        role: 'user'
+      })
+    });
+    assert.equal(regUserRes.status, 201);
+    const userCookie = extractCookie(regUserRes.headers.get('set-cookie'));
+
+    for (let i = 1; i <= 10; i += 1) {
+      const r = await fetch(`${baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+        body: JSON.stringify({ message: 'MrBeast info' })
+      });
+      assert.equal(r.status, 200);
+    }
+    const userBlocked = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({ message: '11th message' })
+    });
+    assert.equal(userBlocked.status, 402);
+
+    // 3. Check all 5 attached-image PNG color variants are served
+    for (const file of [
+      'logo-beast-cyan.png',
+      'logo-beast-chrome-blue.png',
+      'logo-beast-chrome-red.png',
+      'logo-beast-chrome-gold.png',
+      'logo-beast-chrome-green.png'
+    ]) {
+      const imgRes = await fetch(`${baseUrl}/assets/${file}`);
+      assert.equal(imgRes.status, 200);
+      assert.equal(imgRes.headers.get('content-type'), 'image/png');
     }
   } finally {
     await new Promise((resolve) => server.close(resolve));

@@ -4,15 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mr. Beast Bot — Multilingual Creator Intelligence</title>
-  <link id="app-favicon" rel="icon" type="image/svg+xml" href="/assets/logo-mrbeast-cyan.svg" />
+  <link id="app-favicon" rel="icon" type="image/png" href="/assets/logo-beast-cyan.png" />
+  <link id="app-apple-icon" rel="apple-touch-icon" href="/assets/logo-beast-cyan.png" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
-<body>
+<body data-theme="light-sky">
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
         <button id="brand-logo-btn" class="brand-logo-btn" type="button" title="Customize Mr. Beast Bot logo">
-          <img id="brand-logo-img" src="/assets/logo-mrbeast-cyan.svg" alt="Mr. Beast Bot logo" />
+          <img id="brand-logo-img" src="/assets/logo-beast-cyan.png" alt="Mr. Beast Bot logo" />
         </button>
         <div>
           <h1 id="brand-title">Mr. Beast Bot</h1>
@@ -21,11 +22,12 @@
       </div>
 
       <div class="topbar-actions">
-        <div class="color-swatches" title="Switch Mr. Beast Bot logo color">
-          <button class="swatch swatch-cyan active" data-logo="/assets/logo-mrbeast-cyan.svg" type="button" aria-label="Cyan logo"></button>
-          <button class="swatch swatch-pink" data-logo="/assets/logo-mrbeast-pink.svg" type="button" aria-label="Pink logo"></button>
-          <button class="swatch swatch-gold" data-logo="/assets/logo-mrbeast-gold.svg" type="button" aria-label="Gold logo"></button>
-          <button class="swatch swatch-emerald" data-logo="/assets/logo-mrbeast-emerald.svg" type="button" aria-label="Emerald logo"></button>
+        <div class="color-swatches" title="Switch Mr. Beast logo color (Original + Google Chrome palette)">
+          <button class="swatch swatch-cyan active" data-logo="/assets/logo-beast-cyan.png" type="button" aria-label="Original Cyan-Pink logo"></button>
+          <button class="swatch swatch-chrome-blue" data-logo="/assets/logo-beast-chrome-blue.png" type="button" aria-label="Chrome Blue logo"></button>
+          <button class="swatch swatch-chrome-red" data-logo="/assets/logo-beast-chrome-red.png" type="button" aria-label="Chrome Red logo"></button>
+          <button class="swatch swatch-chrome-gold" data-logo="/assets/logo-beast-chrome-gold.png" type="button" aria-label="Chrome Gold logo"></button>
+          <button class="swatch swatch-chrome-green" data-logo="/assets/logo-beast-chrome-green.png" type="button" aria-label="Chrome Green logo"></button>
         </div>
 
         <button id="logo-studio-btn" class="btn btn-subtle" type="button" title="Open Brand & Logo Studio">
@@ -34,17 +36,17 @@
 
         <label class="theme-picker" for="theme-select">
           <span>Theme</span>
-          <select id="theme-select" aria-label="Background theme">
-            <option value="default">Dark Slate</option>
-            <option value="gradient-neon">Neon Beast Gradient</option>
-            <option value="gradient-aurora">Aurora Emerald Gradient</option>
-            <option value="gradient-sunset">Sunset Beast Gradient</option>
+          <select id="theme-select" aria-label="Light gradient theme">
+            <option value="light-sky">Sky Pink Light</option>
+            <option value="light-chrome">Chrome Pastel Light</option>
+            <option value="light-mint">Mint Breeze Light</option>
+            <option value="light-peach">Warm Sunset Light</option>
           </select>
         </label>
 
         <span id="ai-mode-pill" class="pill pill-muted">Checking engine...</span>
         <span id="sync-status-pill" class="pill pill-muted">Not synced</span>
-        <span id="quota-pill" class="pill pill-accent hidden">0 / 5 chats today</span>
+        <span id="quota-pill" class="pill pill-accent hidden">0 / 10 chats</span>
 
         <button id="nav-home-btn" class="btn btn-subtle hidden" type="button">Homepage</button>
         <button id="nav-chat-btn" class="btn btn-primary hidden" type="button">Open Chat</button>
@@ -55,19 +57,20 @@
       </div>
     </header>
 
-    <!-- NEW HOMEPAGE INTERFACE -->
+    <!-- HOMEPAGE INTERFACE -->
     <section id="home-view" class="home-view">
       <div class="hero-card">
         <div class="hero-left">
           <div class="hero-logo-row">
-            <img id="hero-logo-img" class="hero-logo-img" src="/assets/logo-mrbeast-cyan.svg" alt="Mr. Beast Bot emblem" />
+            <img id="hero-logo-img" class="hero-logo-img" src="/assets/logo-beast-cyan.png" alt="Mr. Beast Bot logo" />
             <div class="hero-color-bar">
-              <span class="badge">Same Logo • 4 Color Editions</span>
+              <span class="badge">Attached Logo • Chrome Color Editions</span>
               <div class="color-swatches">
-                <button class="swatch swatch-cyan active" data-logo="/assets/logo-mrbeast-cyan.svg" type="button" title="Cyan Beast"></button>
-                <button class="swatch swatch-pink" data-logo="/assets/logo-mrbeast-pink.svg" type="button" title="Pink Beast"></button>
-                <button class="swatch swatch-gold" data-logo="/assets/logo-mrbeast-gold.svg" type="button" title="Gold Beast"></button>
-                <button class="swatch swatch-emerald" data-logo="/assets/logo-mrbeast-emerald.svg" type="button" title="Emerald Beast"></button>
+                <button class="swatch swatch-cyan active" data-logo="/assets/logo-beast-cyan.png" type="button" title="Original Cyan + Pink"></button>
+                <button class="swatch swatch-chrome-blue" data-logo="/assets/logo-beast-chrome-blue.png" type="button" title="Chrome Blue"></button>
+                <button class="swatch swatch-chrome-red" data-logo="/assets/logo-beast-chrome-red.png" type="button" title="Chrome Red"></button>
+                <button class="swatch swatch-chrome-gold" data-logo="/assets/logo-beast-chrome-gold.png" type="button" title="Chrome Gold"></button>
+                <button class="swatch swatch-chrome-green" data-logo="/assets/logo-beast-chrome-green.png" type="button" title="Chrome Green"></button>
               </div>
             </div>
           </div>
@@ -89,12 +92,12 @@
               <span>Synced Videos</span>
             </div>
             <div class="stat-box">
-              <strong>All Languages</strong>
-              <span>Voice + Text Reply</span>
+              <strong>5 / 10</strong>
+              <span>Free Creator / Weekly User</span>
             </div>
             <div class="stat-box">
-              <strong>5 / 50</strong>
-              <span>Daily Chat Plans</span>
+              <strong>$25 / $45</strong>
+              <span>Basic &amp; Pro Upgrades</span>
             </div>
           </div>
         </div>
@@ -103,31 +106,31 @@
           <div id="signed-out-panel">
             <div class="auth-header">
               <h3>Sign In to Mr. Beast Bot</h3>
-              <p>Choose your account type to start chatting</p>
+              <p>Start free as Creator (5 permanent chats) or User (10 chats / 1 week)</p>
             </div>
 
             <div class="role-cards" role="radiogroup" aria-label="Account Role">
               <button id="role-creator-card" class="role-card" data-role="creator" type="button">
                 <div class="role-top">
                   <strong>1. Creator</strong>
-                  <span class="price-tag">$25 / mo</span>
+                  <span class="price-tag free">5 Free</span>
                 </div>
                 <ul>
-                  <li>50 chats per day limit</li>
-                  <li>Full YouTube + Social sync dashboard</li>
-                  <li>Same-day continuation pass ($2.99) if limit crossed</li>
+                  <li>5 permanent free starter chats</li>
+                  <li>Creator channel tools &amp; sync</li>
+                  <li>Upgrade to Basic ($25) or Pro ($45)</li>
                 </ul>
               </button>
 
               <button id="role-user-card" class="role-card active" data-role="user" type="button">
                 <div class="role-top">
                   <strong>2. User</strong>
-                  <span class="price-tag free">Free</span>
+                  <span class="price-tag free">10 / week</span>
                 </div>
                 <ul>
-                  <li>5 chats per day free</li>
+                  <li>10 temporary free chats (1-week gap)</li>
                   <li>All languages + voice speech</li>
-                  <li>Pay $2.99 Same-Day Pass to continue if you cross 5/day</li>
+                  <li>Upgrade to Basic ($25) or Pro ($45)</li>
                 </ul>
               </button>
             </div>
@@ -152,7 +155,7 @@
               </div>
               <p id="auth-error" class="form-error hidden"></p>
               <button id="auth-submit-btn" class="btn btn-primary btn-full" type="submit">
-                Create User Account &amp; Start
+                Create User Account &amp; Start Free
               </button>
             </form>
           </div>
@@ -165,10 +168,11 @@
 
             <div class="quota-summary-box">
               <div>
-                <span class="item-sub">Today's Chat Limit</span>
-                <strong id="home-quota-text">0 / 5 chats used today</strong>
+                <span class="item-sub">Your Chat Allowance</span>
+                <strong id="home-quota-text">0 / 10 free chats used</strong>
+                <span id="home-reset-text" class="item-sub"></span>
               </div>
-              <span id="home-plan-badge" class="badge">User Plan</span>
+              <span id="home-plan-badge" class="badge">Free Tier</span>
             </div>
 
             <div class="signed-in-actions">
@@ -176,7 +180,7 @@
                 Enter Mr. Beast Bot Chat →
               </button>
               <button id="home-upgrade-btn" class="btn btn-full" type="button">
-                Upgrade / Manage Subscription ($25/mo Creator)
+                Upgrade Plan (Basic $25/mo • Pro $45/mo)
               </button>
             </div>
           </div>
@@ -224,7 +228,7 @@
               <span>Auto-Speak Replies (TTS)</span>
             </label>
             <span id="detected-lang-pill" class="pill pill-accent">Detected: Auto</span>
-            <button id="workspace-upgrade-btn" class="btn btn-subtle" type="button">💳 Plans / Pay</button>
+            <button id="workspace-upgrade-btn" class="btn btn-subtle" type="button">⚡ Upgrade ($25 / $45)</button>
           </div>
         </div>
 
@@ -283,12 +287,12 @@
   <div id="logo-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>Mr. Beast Bot — Brand &amp; Logo Colors</h3>
+        <h3>Mr. Beast Bot — Logo Color Studio</h3>
         <button id="logo-modal-close" class="btn-close" type="button">✕</button>
       </div>
       <div class="modal-body">
         <div class="logo-preview-row">
-          <img id="logo-preview-img" class="logo-preview-img" src="/assets/logo-mrbeast-cyan.svg" alt="Logo preview" />
+          <img id="logo-preview-img" class="logo-preview-img" src="/assets/logo-beast-cyan.png" alt="Logo preview" />
           <div class="logo-name-wrap">
             <label for="brand-name-input">Website Brand Title</label>
             <input id="brand-name-input" type="text" maxlength="40" value="Mr. Beast Bot" />
@@ -296,23 +300,27 @@
         </div>
 
         <div>
-          <p class="section-label">Same Mr. Beast Bot Logo — Different Color Editions</p>
-          <div class="logo-presets logo-presets-4">
-            <button class="logo-preset-btn" data-logo="/assets/logo-mrbeast-cyan.svg" type="button">
-              <img src="/assets/logo-mrbeast-cyan.svg" alt="Cyan Edition" />
-              <span>Electric Cyan</span>
+          <p class="section-label">Attached MrBeast Logo — Original &amp; Google Chrome Color Editions</p>
+          <div class="logo-presets logo-presets-5">
+            <button class="logo-preset-btn" data-logo="/assets/logo-beast-cyan.png" type="button">
+              <img src="/assets/logo-beast-cyan.png" alt="Original Cyan Pink" />
+              <span>Original Cyan</span>
             </button>
-            <button class="logo-preset-btn" data-logo="/assets/logo-mrbeast-pink.svg" type="button">
-              <img src="/assets/logo-mrbeast-pink.svg" alt="Pink Edition" />
-              <span>Beast Pink</span>
+            <button class="logo-preset-btn" data-logo="/assets/logo-beast-chrome-blue.png" type="button">
+              <img src="/assets/logo-beast-chrome-blue.png" alt="Chrome Blue" />
+              <span>Chrome Blue</span>
             </button>
-            <button class="logo-preset-btn" data-logo="/assets/logo-mrbeast-gold.svg" type="button">
-              <img src="/assets/logo-mrbeast-gold.svg" alt="Gold Edition" />
-              <span>Gold Edition</span>
+            <button class="logo-preset-btn" data-logo="/assets/logo-beast-chrome-red.png" type="button">
+              <img src="/assets/logo-beast-chrome-red.png" alt="Chrome Red" />
+              <span>Chrome Red</span>
             </button>
-            <button class="logo-preset-btn" data-logo="/assets/logo-mrbeast-emerald.svg" type="button">
-              <img src="/assets/logo-mrbeast-emerald.svg" alt="Emerald Edition" />
-              <span>Emerald Neon</span>
+            <button class="logo-preset-btn" data-logo="/assets/logo-beast-chrome-gold.png" type="button">
+              <img src="/assets/logo-beast-chrome-gold.png" alt="Chrome Gold" />
+              <span>Chrome Gold</span>
+            </button>
+            <button class="logo-preset-btn" data-logo="/assets/logo-beast-chrome-green.png" type="button">
+              <img src="/assets/logo-beast-chrome-green.png" alt="Chrome Green" />
+              <span>Chrome Green</span>
             </button>
           </div>
         </div>
@@ -326,36 +334,63 @@
     </div>
   </div>
 
-  <!-- Payment / Daily Limit Paywall Modal -->
+  <!-- Upgrade Tier Modal (Free -> Basic $25 / Pro $45) -->
   <div id="billing-modal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-card">
+    <div class="modal-card modal-card-wide">
       <div class="modal-header">
-        <h3 id="billing-modal-title">Continue Chatting Today</h3>
+        <h3 id="billing-modal-title">Upgrade Your Mr. Beast Bot Plan</h3>
         <button id="billing-modal-close" class="btn-close" type="button">✕</button>
       </div>
       <div class="modal-body">
         <p id="billing-modal-desc" class="billing-desc"></p>
 
-        <div class="billing-options">
-          <div class="billing-plan-card">
-            <div class="role-top">
-              <strong>Same-Day Continuation Pass</strong>
-              <span class="price-tag">$2.99 today</span>
+        <div class="billing-options billing-options-3">
+          <div class="billing-plan-card current-tier">
+            <div>
+              <div class="role-top">
+                <strong>Free Tier</strong>
+                <span class="price-tag free">$0</span>
+              </div>
+              <ul class="plan-bullets">
+                <li><strong>Creator:</strong> 5 permanent free chats</li>
+                <li><strong>User:</strong> 10 chats every 1-week gap</li>
+                <li>All languages &amp; voice AI</li>
+              </ul>
             </div>
-            <p class="item-sub">Crossed today's daily chat limit? Unlock unlimited chats for the rest of today immediately.</p>
-            <button id="pay-same-day-btn" class="btn btn-primary btn-full" type="button">
-              Pay $2.99 — Continue Same-Day Chat
-            </button>
+            <span class="badge" id="free-tier-status">Current Free Limit</span>
           </div>
 
           <div class="billing-plan-card featured">
-            <div class="role-top">
-              <strong>Creator Subscription</strong>
-              <span class="price-tag">$25 / month</span>
+            <div>
+              <div class="role-top">
+                <strong>Basic Tier</strong>
+                <span class="price-tag">$25 / mo</span>
+              </div>
+              <ul class="plan-bullets">
+                <li><strong>100 chats per day</strong></li>
+                <li>Full 17 YouTube channels + Socials</li>
+                <li>All languages + TTS voice</li>
+              </ul>
             </div>
-            <p class="item-sub">50 chats per day, Creator profile badge, and priority access across all 17 MrBeast channels.</p>
-            <button id="pay-creator-btn" class="btn btn-primary btn-full" type="button">
-              Subscribe $25/month — Creator Plan
+            <button id="pay-basic-btn" class="btn btn-primary btn-full" type="button">
+              Upgrade to Basic — $25/mo
+            </button>
+          </div>
+
+          <div class="billing-plan-card pro">
+            <div>
+              <div class="role-top">
+                <strong>Pro Tier</strong>
+                <span class="price-tag pro-tag">$45 / mo</span>
+              </div>
+              <ul class="plan-bullets">
+                <li><strong>Unlimited chats</strong> (no cap)</li>
+                <li>Priority Gemini 3.5 Flash AI</li>
+                <li>Full Creator Intelligence &amp; Sync</li>
+              </ul>
+            </div>
+            <button id="pay-pro-btn" class="btn btn-pro btn-full" type="button">
+              Upgrade to Pro — $45/mo
             </button>
           </div>
         </div>

@@ -1,5 +1,6 @@
-const DEFAULT_LOGO_PATH = '/assets/logo-mrbeast-cyan.svg';
+const DEFAULT_LOGO_PATH = '/assets/logo-beast-cyan.png';
 const DEFAULT_BRAND_TITLE = 'Mr. Beast Bot';
+const DEFAULT_THEME = 'light-sky';
 
 const state = {
   kb: null,
@@ -22,6 +23,7 @@ const el = {
   syncBtn: document.getElementById('sync-btn'),
   themeSelect: document.getElementById('theme-select'),
   appFavicon: document.getElementById('app-favicon'),
+  appAppleIcon: document.getElementById('app-apple-icon'),
   brandLogoBtn: document.getElementById('brand-logo-btn'),
   brandLogoImg: document.getElementById('brand-logo-img'),
   heroLogoImg: document.getElementById('hero-logo-img'),
@@ -56,6 +58,7 @@ const el = {
   welcomeUserTitle: document.getElementById('welcome-user-title'),
   welcomeUserMeta: document.getElementById('welcome-user-meta'),
   homeQuotaText: document.getElementById('home-quota-text'),
+  homeResetText: document.getElementById('home-reset-text'),
   homePlanBadge: document.getElementById('home-plan-badge'),
   enterWorkspaceBtn: document.getElementById('enter-workspace-btn'),
   homeUpgradeBtn: document.getElementById('home-upgrade-btn'),
@@ -67,8 +70,9 @@ const el = {
   billingModalClose: document.getElementById('billing-modal-close'),
   billingModalTitle: document.getElementById('billing-modal-title'),
   billingModalDesc: document.getElementById('billing-modal-desc'),
-  paySameDayBtn: document.getElementById('pay-same-day-btn'),
-  payCreatorBtn: document.getElementById('pay-creator-btn'),
+  freeTierStatus: document.getElementById('free-tier-status'),
+  payBasicBtn: document.getElementById('pay-basic-btn'),
+  payProBtn: document.getElementById('pay-pro-btn'),
   billingModeNote: document.getElementById('billing-mode-note'),
 
   // Workspace
@@ -185,18 +189,18 @@ function getPlatformLogoSvg(platform = '') {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="#E4405F" stroke-width="2"><rect x="2.5" y="2.5" width="19" height="19" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.6" cy="6.4" r="1.1" fill="#E4405F" stroke="none"/></svg>';
   }
   if (key.includes('x (twitter)') || key.includes('twitter')) {
-    return '<svg viewBox="0 0 24 24" fill="#F3F6FC"><path d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3l-4.9-6.9L6 22H2.9l7.3-8.4L1.5 2H8l4.4 6.2L18.9 2zm-1.1 18h1.7L7.2 3.9H5.4L17.8 20z"/></svg>';
+    return '<svg viewBox="0 0 24 24" fill="#0F172A"><path d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3l-4.9-6.9L6 22H2.9l7.3-8.4L1.5 2H8l4.4 6.2L18.9 2zm-1.1 18h1.7L7.2 3.9H5.4L17.8 20z"/></svg>';
   }
   if (key.includes('facebook')) {
     return '<svg viewBox="0 0 24 24" fill="#1877F2"><path d="M24 12a12 12 0 1 0-13.9 11.9v-8.4H7.1V12h3V9.3c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12z"/></svg>';
   }
   if (key.includes('threads')) {
-    return '<svg viewBox="0 0 24 24" fill="none" stroke="#F3F6FC" stroke-width="2"><path d="M16.5 11.4c-.3-2.6-2-4.2-4.7-4.2-2.7 0-4.6 1.8-4.6 4.8 0 3 1.9 4.8 4.8 4.8 2 0 3.5-.8 4.3-2.1M16.5 11.4c.1 2.2-.8 3.6-2.3 3.6-1.3 0-2.1-.8-2.1-2s.9-2 2.2-2c1.1 0 1.9.4 2.2 1.2"/><circle cx="12" cy="12" r="9.5"/></svg>';
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="#0F172A" stroke-width="2"><path d="M16.5 11.4c-.3-2.6-2-4.2-4.7-4.2-2.7 0-4.6 1.8-4.6 4.8 0 3 1.9 4.8 4.8 4.8 2 0 3.5-.8 4.3-2.1M16.5 11.4c.1 2.2-.8 3.6-2.3 3.6-1.3 0-2.1-.8-2.1-2s.9-2 2.2-2c1.1 0 1.9.4 2.2 1.2"/><circle cx="12" cy="12" r="9.5"/></svg>';
   }
   if (key.includes('twitch')) {
     return '<svg viewBox="0 0 24 24" fill="#9146FF"><path d="M4.3 2L2 5.4v14.8h5.3V22l2.8-1.8h3.9l6.7-6.7V2H4.3zm14.5 10.6l-3 3h-4.6l-2.6 2.6v-2.6H4.6V4.2h14.2v8.4zm-3-5.2v5.1h-2V7.4h2zm-5.2 0v5.1h-2V7.4h2z"/></svg>';
   }
-  return '<svg viewBox="0 0 24 24" fill="#00D1FF"><circle cx="12" cy="12" r="9"/></svg>';
+  return '<svg viewBox="0 0 24 24" fill="#0284C7"><circle cx="12" cy="12" r="9"/></svg>';
 }
 
 function renderPlatforms(kb) {
@@ -333,38 +337,59 @@ function renderAuthState() {
   el.logoutBtn.classList.remove('hidden');
 
   const q = user.quota || {};
-  const quotaLabel = q.sameDayPassActive
-    ? `${q.dailyUsed} chats today (Same-Day Pass Active)`
-    : `${q.dailyUsed} / ${q.dailyLimit} chats today`;
+  let quotaLabel = '';
+  let resetLabel = '';
+
+  if (q.tier === 'pro') {
+    quotaLabel = `${q.used || 0} chats today • Unlimited (Pro)`;
+  } else if (q.tier === 'basic') {
+    quotaLabel = `${q.used || 0} / ${q.limit || 100} chats today (Basic)`;
+  } else if (user.role === 'creator') {
+    quotaLabel = `${q.used || 0} / ${q.limit || 5} permanent free chats`;
+    resetLabel = 'Creator free tier does not reset weekly.';
+  } else {
+    quotaLabel = `${q.used || 0} / ${q.limit || 10} free chats this week`;
+    resetLabel = q.resetAt ? `1-week reset on ${q.resetAt.slice(0, 10)}` : '';
+  }
 
   el.quotaPill.textContent = quotaLabel;
   el.homeQuotaText.textContent = quotaLabel;
+  el.homeResetText.textContent = resetLabel;
 
-  const roleText =
-    user.role === 'creator'
-      ? q.subscriptionActive
-        ? 'Creator ($25/mo Active)'
-        : 'Creator (Subscription Needed)'
-      : 'User (Free 5/day)';
-
-  el.homePlanBadge.textContent = roleText;
+  el.homePlanBadge.textContent = q.planLabel || (user.role === 'creator' ? 'Free Creator' : 'Free User');
   el.welcomeUserTitle.textContent = `Welcome, ${user.name}`;
-  el.welcomeUserMeta.textContent = `${user.email} • ${roleText}`;
+  el.welcomeUserMeta.textContent = `${user.email} • Role: ${user.role.toUpperCase()}`;
 }
 
-function openBillingModal(reason = 'limit', customDesc = null) {
-  const q = state.user?.quota || {};
-  if (reason === 'creator_sub') {
-    el.billingModalTitle.textContent = 'Activate Creator Subscription ($25/month)';
-    el.billingModalDesc.textContent =
-      customDesc ||
-      'Creator accounts require the $25/month Creator Subscription (50 chats/day + full Creator Channel tools).';
+function openBillingModal(customDesc = null) {
+  const user = state.user;
+  const q = user?.quota || {};
+
+  if (q.limitReached) {
+    el.billingModalTitle.textContent = 'Free Limit Crossed — Upgrade Your Plan';
   } else {
-    el.billingModalTitle.textContent = 'Daily Chat Limit Reached — Continue Today';
-    el.billingModalDesc.textContent =
-      customDesc ||
-      `You have used ${q.dailyUsed || q.dailyLimit}/${q.dailyLimit || 5} chats allowed for today. Pay $2.99 for a Same-Day Pass to continue chatting today, or subscribe to Creator ($25/month).`;
+    el.billingModalTitle.textContent = 'Upgrade Your Mr. Beast Bot Plan';
   }
+
+  if (customDesc) {
+    el.billingModalDesc.textContent = customDesc;
+  } else if (q.tier === 'free') {
+    el.billingModalDesc.textContent =
+      user?.role === 'creator'
+        ? `Creator Free Tier includes 5 permanent free chats (${q.used}/5 used). Upgrade to Basic ($25/mo) or Pro ($45/mo) to unlock more chats.`
+        : `User Free Tier includes 10 temporary free chats every 1 week (${q.used}/10 used). Upgrade to Basic ($25/mo) or Pro ($45/mo) anytime.`;
+  } else if (q.tier === 'basic') {
+    el.billingModalDesc.textContent = `You are on Basic ($25/mo, ${q.used}/${q.limit} chats today). Upgrade to Pro ($45/mo) for unlimited chats.`;
+  } else {
+    el.billingModalDesc.textContent = 'You are currently on Pro ($45/mo) with unlimited chats.';
+  }
+
+  if (el.freeTierStatus) {
+    el.freeTierStatus.textContent = q.tier === 'free' ? (q.limitReached ? 'Limit Reached' : 'Current Plan') : 'Included';
+  }
+
+  el.payBasicBtn.disabled = q.tier === 'basic' || q.tier === 'pro';
+  el.payProBtn.disabled = q.tier === 'pro';
 
   el.billingModeNote.textContent =
     state.paymentMode === 'stripe'
@@ -375,7 +400,7 @@ function openBillingModal(reason = 'limit', customDesc = null) {
 }
 
 async function startCheckout(plan) {
-  const btn = plan === 'creator_monthly' ? el.payCreatorBtn : el.paySameDayBtn;
+  const btn = plan === 'pro' ? el.payProBtn : el.payBasicBtn;
   btn.disabled = true;
 
   try {
@@ -395,7 +420,6 @@ async function startCheckout(plan) {
       return;
     }
 
-    // Sandbox test completion when STRIPE_SECRET_KEY is not configured
     const doneRes = await fetch('/api/billing/sandbox-complete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -408,7 +432,7 @@ async function startCheckout(plan) {
       el.billingModal.classList.add('hidden');
       showView('workspace');
     } else {
-      alert(doneData.error || 'Unable to activate plan.');
+      alert(doneData.error || 'Unable to upgrade plan.');
     }
   } finally {
     btn.disabled = false;
@@ -510,10 +534,7 @@ async function sendChatMessage(messageText, overrideLang = null) {
         state.user.quota = data.quota;
         renderAuthState();
       }
-      openBillingModal(
-        data.code === 'CREATOR_SUBSCRIPTION_REQUIRED' ? 'creator_sub' : 'limit',
-        data.error
-      );
+      openBillingModal(data.error);
       appendMessage({ role: 'bot', text: data.error });
       return;
     }
@@ -606,11 +627,13 @@ function applyBrandLogo(logoSrc = DEFAULT_LOGO_PATH) {
   if (el.heroLogoImg) el.heroLogoImg.src = src;
   if (el.logoPreviewImg) el.logoPreviewImg.src = src;
   if (el.appFavicon) el.appFavicon.href = src;
+  if (el.appAppleIcon) el.appAppleIcon.href = src;
+
   document.querySelectorAll('.logo-preset-btn, .swatch').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.logo === src);
   });
   try {
-    localStorage.setItem('mrbeast-bot-logo', src);
+    localStorage.setItem('mrbeast-bot-logo-v2', src);
   } catch {
     // Ignore storage errors
   }
@@ -634,7 +657,7 @@ function setupLogoSystem() {
   let savedLogo = DEFAULT_LOGO_PATH;
   let savedTitle = DEFAULT_BRAND_TITLE;
   try {
-    savedLogo = localStorage.getItem('mrbeast-bot-logo') || DEFAULT_LOGO_PATH;
+    savedLogo = localStorage.getItem('mrbeast-bot-logo-v2') || DEFAULT_LOGO_PATH;
     savedTitle = localStorage.getItem('mrbeast-bot-brand-title') || DEFAULT_BRAND_TITLE;
   } catch {
     // Ignore storage errors
@@ -676,13 +699,16 @@ function setupLogoSystem() {
   });
 }
 
-function applyTheme(themeName = 'default') {
-  document.body.setAttribute('data-theme', themeName);
-  if (el.themeSelect && el.themeSelect.value !== themeName) {
-    el.themeSelect.value = themeName;
+function applyTheme(themeName = DEFAULT_THEME) {
+  const valid = ['light-sky', 'light-chrome', 'light-mint', 'light-peach'].includes(themeName)
+    ? themeName
+    : DEFAULT_THEME;
+  document.body.setAttribute('data-theme', valid);
+  if (el.themeSelect && el.themeSelect.value !== valid) {
+    el.themeSelect.value = valid;
   }
   try {
-    localStorage.setItem('mrbeast-bot-theme', themeName);
+    localStorage.setItem('mrbeast-bot-theme-v2', valid);
   } catch {
     // Ignore storage errors
   }
@@ -697,9 +723,9 @@ function updateAuthFormLabels() {
   el.authTabLogin.classList.toggle('active', !isRegister);
   el.nameFieldWrap.classList.toggle('hidden', !isRegister);
 
-  const roleTitle = isCreator ? 'Creator ($25/mo)' : 'User';
+  const roleTitle = isCreator ? 'Creator (5 Permanent Free)' : 'User (10/Week Free)';
   el.authSubmitBtn.textContent = isRegister
-    ? `Create ${roleTitle} Account & Continue`
+    ? `Create ${roleTitle} Account & Start Free`
     : `Sign In as ${roleTitle}`;
 }
 
@@ -750,33 +776,15 @@ function setupAuthAndBilling() {
 
       state.user = data.user;
       renderAuthState();
-
-      if (state.user.quota?.needsCreatorSubscription) {
-        openBillingModal('creator_sub');
-      } else {
-        showView('workspace');
-      }
+      showView('workspace');
     } finally {
       el.authSubmitBtn.disabled = false;
     }
   });
 
-  el.enterWorkspaceBtn.addEventListener('click', () => {
-    if (state.user?.quota?.needsCreatorSubscription) {
-      openBillingModal('creator_sub');
-    } else {
-      showView('workspace');
-    }
-  });
-
+  el.enterWorkspaceBtn.addEventListener('click', () => showView('workspace'));
   el.navHomeBtn.addEventListener('click', () => showView('home'));
-  el.navChatBtn.addEventListener('click', () => {
-    if (state.user?.quota?.needsCreatorSubscription) {
-      openBillingModal('creator_sub');
-    } else {
-      showView('workspace');
-    }
-  });
+  el.navChatBtn.addEventListener('click', () => showView('workspace'));
 
   el.logoutBtn.addEventListener('click', async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -785,25 +793,25 @@ function setupAuthAndBilling() {
     renderAuthState();
   });
 
-  el.homeUpgradeBtn.addEventListener('click', () => openBillingModal('creator_sub'));
-  el.workspaceUpgradeBtn.addEventListener('click', () => openBillingModal('limit'));
+  el.homeUpgradeBtn.addEventListener('click', () => openBillingModal());
+  el.workspaceUpgradeBtn.addEventListener('click', () => openBillingModal());
   el.billingModalClose.addEventListener('click', () => el.billingModal.classList.add('hidden'));
   el.billingModal.addEventListener('click', (e) => {
     if (e.target === el.billingModal) el.billingModal.classList.add('hidden');
   });
 
-  el.paySameDayBtn.addEventListener('click', () => startCheckout('same_day_pass'));
-  el.payCreatorBtn.addEventListener('click', () => startCheckout('creator_monthly'));
+  el.payBasicBtn.addEventListener('click', () => startCheckout('basic'));
+  el.payProBtn.addEventListener('click', () => startCheckout('pro'));
 
   updateAuthFormLabels();
 }
 
 async function init() {
-  let savedTheme = 'default';
+  let savedTheme = DEFAULT_THEME;
   try {
-    savedTheme = localStorage.getItem('mrbeast-bot-theme') || 'default';
+    savedTheme = localStorage.getItem('mrbeast-bot-theme-v2') || DEFAULT_THEME;
   } catch {
-    savedTheme = 'default';
+    savedTheme = DEFAULT_THEME;
   }
   applyTheme(savedTheme);
   el.themeSelect?.addEventListener('change', (e) => applyTheme(e.target.value));
@@ -853,7 +861,6 @@ async function init() {
   setupVoiceInput();
   await Promise.all([refreshAuthMe(), refreshHealthAndKb()]);
 
-  // Handle Stripe Checkout return if present in URL
   const params = new URLSearchParams(window.location.search);
   const stripeSessionId = params.get('stripe_session_id');
   if (stripeSessionId && state.user) {
