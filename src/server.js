@@ -6,10 +6,13 @@ import { loadEnv, ROOT_DIR } from './config/env.js';
 import { loadKnowledgeBase, syncAll } from './collector/index.js';
 import { SUPPORTED_LANGUAGES } from './nlp/language.js';
 import { generateChatResponse } from './nlp/chatbot.js';
+import { createUsersStore, PRICING_PLANS, USERS_DB_PATH } from './store/usersStore.js';
+import { createCheckout, verifyStripeCheckoutSession } from './billing/payments.js';
 
 loadEnv();
 
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
+const SESSION_COOKIE_NAME = 'mrbeast_bot_session';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -20,13 +23,30 @@ const MIME_TYPES = {
   '.png': 'image/png'
 };
 
-function sendJson(res, statusCode, payload) {
+function sendJson(res, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': Buffer.byteLength(body)
+    'Content-Length': Buffer.byteLength(body),
+    ...extraHeaders
   });
   res.end(body);
+}
+
+function parseCookies(cookieHeader = '') {
+  const cookies = {};
+  for (const part of String(cookieHeader || '').split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = decodeURIComponent(part.slice(idx + 1).trim());
+    cookies[key] = val;
+  }
+  return cookies;
+}
+
+function buildSessionCookie(token, maxAgeSeconds = 60 * 60 * 24 * 30) {
+  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
 }
 
 async function readJsonBody(req, maxBytes = 1024 * 1024) {
@@ -67,9 +87,18 @@ function serveStatic(reqPath, res) {
 /**
  * Creates the HTTP server instance (exported for testing).
  */
-export function createAppServer({ env = process.env } = {}) {
+export function createAppServer({ env = process.env, usersDbPath = USERS_DB_PATH } = {}) {
   let kbCache = loadKnowledgeBase();
   let syncInProgress = null;
+  const usersStore = createUsersStore(usersDbPath, env.SESSION_SECRET || null);
+
+  function getAuthenticatedUser(req) {
+    const cookies = parseCookies(req.headers.cookie);
+    const token = cookies[SESSION_COOKIE_NAME];
+    const userId = usersStore.verifySessionToken(token);
+    if (!userId) return null;
+    return usersStore.findById(userId);
+  }
 
   return http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -78,15 +107,137 @@ export function createAppServer({ env = process.env } = {}) {
       if (req.method === 'GET' && url.pathname === '/api/health') {
         return sendJson(res, 200, {
           ok: true,
+          appName: 'Mr. Beast Bot',
           lastSyncedAt: kbCache.lastSyncedAt,
           capabilities: {
             geminiAi: Boolean(env.GEMINI_API_KEY),
             openAi: Boolean(env.OPENAI_API_KEY),
             youtubeApiV3: Boolean(env.YOUTUBE_API_KEY),
             xApiV2: Boolean(env.X_BEARER_TOKEN),
-            metaGraphApi: Boolean(env.META_ACCESS_TOKEN)
+            metaGraphApi: Boolean(env.META_ACCESS_TOKEN),
+            stripeBilling: Boolean(env.STRIPE_SECRET_KEY)
           }
         });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/auth/me') {
+        const currentUser = getAuthenticatedUser(req);
+        return sendJson(res, 200, {
+          user: usersStore.sanitizeUser(currentUser),
+          pricing: PRICING_PLANS,
+          paymentMode: env.STRIPE_SECRET_KEY ? 'stripe' : 'sandbox',
+          creatorContactEmail: env.OWNER_EMAIL || null,
+          supportEmail: env.SUPPORT_EMAIL || null
+        });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/auth/register') {
+        const body = await readJsonBody(req);
+        try {
+          const { user, token } = usersStore.registerOrSignIn({
+            email: body.email,
+            password: body.password,
+            name: body.name,
+            role: body.role,
+            mode: 'register'
+          });
+          return sendJson(
+            res,
+            201,
+            { user: usersStore.sanitizeUser(user) },
+            { 'Set-Cookie': buildSessionCookie(token) }
+          );
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/auth/login') {
+        const body = await readJsonBody(req);
+        try {
+          const { user, token } = usersStore.registerOrSignIn({
+            email: body.email,
+            password: body.password,
+            role: body.role,
+            mode: 'login'
+          });
+          return sendJson(
+            res,
+            200,
+            { user: usersStore.sanitizeUser(user) },
+            { 'Set-Cookie': buildSessionCookie(token) }
+          );
+        } catch (err) {
+          return sendJson(res, 401, { error: err.message });
+        }
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
+        return sendJson(
+          res,
+          200,
+          { ok: true },
+          { 'Set-Cookie': buildSessionCookie('', 0) }
+        );
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/billing/create-checkout') {
+        const currentUser = getAuthenticatedUser(req);
+        if (!currentUser) {
+          return sendJson(res, 401, { error: 'Please sign in first.' });
+        }
+        const body = await readJsonBody(req);
+        const proto = req.headers['x-forwarded-proto'] || 'http';
+        const origin = `${proto}://${req.headers.host || 'localhost:3000'}`;
+        const checkout = await createCheckout({
+          user: currentUser,
+          plan: body.plan,
+          origin,
+          env
+        });
+        return sendJson(res, 200, checkout);
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/billing/sandbox-complete') {
+        if (env.STRIPE_SECRET_KEY) {
+          return sendJson(res, 403, { error: 'Sandbox billing is disabled when Stripe is configured.' });
+        }
+        const currentUser = getAuthenticatedUser(req);
+        if (!currentUser) {
+          return sendJson(res, 401, { error: 'Please sign in first.' });
+        }
+        const body = await readJsonBody(req);
+        const updatedUser =
+          body.plan === 'creator_monthly'
+            ? usersStore.activateCreatorSubscription(currentUser.id, { provider: 'sandbox' })
+            : usersStore.activateSameDayPass(currentUser.id, undefined, { provider: 'sandbox' });
+        return sendJson(res, 200, { ok: true, user: updatedUser });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/billing/verify-stripe') {
+        const currentUser = getAuthenticatedUser(req);
+        if (!currentUser) {
+          return sendJson(res, 401, { error: 'Please sign in first.' });
+        }
+        const body = await readJsonBody(req);
+        if (!body.sessionId) {
+          return sendJson(res, 400, { error: 'sessionId is required.' });
+        }
+        const verified = await verifyStripeCheckoutSession(body.sessionId, env);
+        if (verified.userId && verified.userId !== currentUser.id) {
+          return sendJson(res, 403, { error: 'Checkout session belongs to another user.' });
+        }
+        const updatedUser =
+          verified.plan === 'creator_monthly'
+            ? usersStore.activateCreatorSubscription(currentUser.id, {
+                provider: 'stripe',
+                reference: verified.reference
+              })
+            : usersStore.activateSameDayPass(currentUser.id, verified.todayKey, {
+                provider: 'stripe',
+                reference: verified.reference
+              });
+        return sendJson(res, 200, { ok: true, user: updatedUser });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/languages') {
@@ -113,6 +264,29 @@ export function createAppServer({ env = process.env } = {}) {
       }
 
       if (req.method === 'POST' && url.pathname === '/api/chat') {
+        const currentUser = getAuthenticatedUser(req);
+        if (!currentUser) {
+          return sendJson(res, 401, {
+            code: 'UNAUTHORIZED',
+            error: 'Please sign in as User or Creator before chatting.'
+          });
+        }
+
+        const gate = usersStore.checkChatAllowed(currentUser.id);
+        if (!gate.allowed) {
+          const message =
+            gate.code === 'CREATOR_SUBSCRIPTION_REQUIRED'
+              ? `Creator access requires the $${PRICING_PLANS.CREATOR_MONTHLY_PRICE_USD}/month Creator Subscription.`
+              : `Daily limit of ${gate.quota.dailyLimit} chats reached for today. Purchase the $${PRICING_PLANS.SAME_DAY_PASS_PRICE_USD} Same-Day Pass (or upgrade to Creator) to continue chatting today.`;
+
+          return sendJson(res, gate.status, {
+            code: gate.code,
+            error: message,
+            quota: gate.quota,
+            pricing: PRICING_PLANS
+          });
+        }
+
         const body = await readJsonBody(req);
         const message = typeof body.message === 'string' ? body.message.trim() : '';
         if (!message) {
@@ -127,7 +301,11 @@ export function createAppServer({ env = process.env } = {}) {
           env
         });
 
-        return sendJson(res, 200, response);
+        const updatedUser = usersStore.recordChatUsage(currentUser.id);
+        return sendJson(res, 200, {
+          ...response,
+          quota: updatedUser?.quota || null
+        });
       }
 
       if (req.method === 'GET') {
@@ -149,6 +327,6 @@ if (isMainModule) {
   const port = Number(process.env.PORT || 3000);
   const server = createAppServer();
   server.listen(port, () => {
-    console.log(`MrBeast OmniChat running at http://localhost:${port}`);
+    console.log(`Mr. Beast Bot running at http://localhost:${port}`);
   });
 }

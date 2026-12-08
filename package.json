@@ -1,7 +1,7 @@
 {
   "name": "mrbeast-omnichat",
   "version": "1.0.0",
-  "description": "Multilingual MrBeast Omnichannel Data Collector & Voice/Text AI Chatbot",
+  "description": "Mr. Beast Bot — Multilingual Omnichannel Creator Chatbot with Role Sign-In & Daily Quota Billing",
   "type": "module",
   "scripts": {
     "start": "node src/server.js",

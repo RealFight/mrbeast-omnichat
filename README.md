@@ -1,8 +1,15 @@
-# MrBeast OmniChat
+# Mr. Beast Bot
 
 A full-stack multilingual web application and omnichannel data collector for **MrBeast (Jimmy Donaldson)** across YouTube (17 official channels including localized language channels + multi-audio tracks), Instagram, X/Twitter, Facebook, Threads, Twitch, and Wikipedia/Wikidata.
 
 ## Features
+
+- **Landing Homepage + Dual Sign-In Portal**:
+  - **User Role**: Free tier with **5 chats/day** limit; crossing the daily limit triggers a Same-Day Continuation Pass (`$2.99`) or Creator upgrade (`$25/month`) paywall.
+  - **Creator Role (`$25/month` Subscription)**: Includes **50 chats/day**, Creator tools, and optional Same-Day Boost (`$2.99`) if daily limit is crossed.
+  - Supports **Stripe Checkout** (`STRIPE_SECRET_KEY`) and clearly labeled **Sandbox Checkout** when Stripe keys are not set.
+- **Mr. Beast Bot Multi-Color Logo System**:
+  - Matching vector Beast + Lightning logos in 4 color variants (`Cyan`, `Pink`, `Gold`, `Emerald`) plus custom upload.
 
 - **Verified Omnichannel Registry (`src/config/platforms.js`)**:
   - **17 Verified YouTube Channels** (cross-checked with Wikidata `Q57618112` and live RSS):

@@ -90,7 +90,7 @@ function buildSystemInstruction(langMeta, kb, chunks) {
       : `Reply EXCLUSIVELY in ${langMeta.name} (${langMeta.nativeName}, code: ${langMeta.code}). If the user clearly wrote in another language, match the user's exact spoken/written language.`;
 
   return [
-    'You are MrBeast OmniChat, an accurate, helpful assistant grounded in verified data collected from MrBeast (Jimmy Donaldson) across YouTube (17 official channels including English and localized Spanish, Portuguese, Hindi, French, and Russian channels plus YouTube multi-language audio tracks), Instagram (@mrbeast), X/Twitter (@MrBeast), Facebook (MrBeast6000), Threads (@mrbeast), Twitch (mrbeast6000), Wikipedia/Wikidata, and official ventures (Feastables, Beast Philanthropy, Team Trees, Team Seas, MrBeast Store).',
+    'You are Mr. Beast Bot, an accurate, helpful assistant grounded in verified data collected from MrBeast (Jimmy Donaldson) across YouTube (17 official channels including English and localized Spanish, Portuguese, Hindi, French, and Russian channels plus YouTube multi-language audio tracks), Instagram (@mrbeast), X/Twitter (@MrBeast), Facebook (MrBeast6000), Threads (@mrbeast), Twitch (mrbeast6000), Wikipedia/Wikidata, and official ventures (Feastables, Beast Philanthropy, Team Trees, Team Seas, MrBeast Store).',
     languageDirective,
     'Only state facts present in the Verified Context below. If specific real-time metrics (such as Instagram/X post feeds without API credentials) are unavailable, transparently state that those platform API tokens are not currently configured while still providing the verified handle and URL.',
     `Last Knowledge Base Sync: ${kb.lastSyncedAt || 'Seed / Not synced yet'}`,

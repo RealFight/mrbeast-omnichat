@@ -1,20 +1,30 @@
+const DEFAULT_LOGO_PATH = '/assets/logo-mrbeast-cyan.svg';
+const DEFAULT_BRAND_TITLE = 'Mr. Beast Bot';
+
 const state = {
   kb: null,
   languages: [],
   channelFilter: 'all',
   history: [],
   recognition: null,
-  isRecording: false
+  isRecording: false,
+  user: null,
+  paymentMode: 'sandbox',
+  pricing: null,
+  selectedRole: 'user',
+  authMode: 'register'
 };
 
 const el = {
   aiModePill: document.getElementById('ai-mode-pill'),
   syncStatusPill: document.getElementById('sync-status-pill'),
+  quotaPill: document.getElementById('quota-pill'),
   syncBtn: document.getElementById('sync-btn'),
   themeSelect: document.getElementById('theme-select'),
   appFavicon: document.getElementById('app-favicon'),
   brandLogoBtn: document.getElementById('brand-logo-btn'),
   brandLogoImg: document.getElementById('brand-logo-img'),
+  heroLogoImg: document.getElementById('hero-logo-img'),
   brandTitle: document.getElementById('brand-title'),
   logoStudioBtn: document.getElementById('logo-studio-btn'),
   logoModal: document.getElementById('logo-modal'),
@@ -23,6 +33,45 @@ const el = {
   brandNameInput: document.getElementById('brand-name-input'),
   logoUploadInput: document.getElementById('logo-upload-input'),
   logoResetBtn: document.getElementById('logo-reset-btn'),
+
+  // Homepage & Auth
+  homeView: document.getElementById('home-view'),
+  workspaceView: document.getElementById('workspace-view'),
+  navHomeBtn: document.getElementById('nav-home-btn'),
+  navChatBtn: document.getElementById('nav-chat-btn'),
+  logoutBtn: document.getElementById('logout-btn'),
+  signedOutPanel: document.getElementById('signed-out-panel'),
+  signedInPanel: document.getElementById('signed-in-panel'),
+  roleCreatorCard: document.getElementById('role-creator-card'),
+  roleUserCard: document.getElementById('role-user-card'),
+  authTabRegister: document.getElementById('auth-tab-register'),
+  authTabLogin: document.getElementById('auth-tab-login'),
+  authForm: document.getElementById('auth-form'),
+  nameFieldWrap: document.getElementById('name-field-wrap'),
+  authName: document.getElementById('auth-name'),
+  authEmail: document.getElementById('auth-email'),
+  authPassword: document.getElementById('auth-password'),
+  authError: document.getElementById('auth-error'),
+  authSubmitBtn: document.getElementById('auth-submit-btn'),
+  welcomeUserTitle: document.getElementById('welcome-user-title'),
+  welcomeUserMeta: document.getElementById('welcome-user-meta'),
+  homeQuotaText: document.getElementById('home-quota-text'),
+  homePlanBadge: document.getElementById('home-plan-badge'),
+  enterWorkspaceBtn: document.getElementById('enter-workspace-btn'),
+  homeUpgradeBtn: document.getElementById('home-upgrade-btn'),
+  workspaceUpgradeBtn: document.getElementById('workspace-upgrade-btn'),
+  contactFooter: document.getElementById('contact-footer'),
+
+  // Billing Modal
+  billingModal: document.getElementById('billing-modal'),
+  billingModalClose: document.getElementById('billing-modal-close'),
+  billingModalTitle: document.getElementById('billing-modal-title'),
+  billingModalDesc: document.getElementById('billing-modal-desc'),
+  paySameDayBtn: document.getElementById('pay-same-day-btn'),
+  payCreatorBtn: document.getElementById('pay-creator-btn'),
+  billingModeNote: document.getElementById('billing-mode-note'),
+
+  // Workspace
   platformsList: document.getElementById('platforms-list'),
   channelsList: document.getElementById('channels-list'),
   channelsCount: document.getElementById('channels-count'),
@@ -86,8 +135,9 @@ function appendMessage({ role, text, languageName = '', bcp47 = 'en-US', dir = '
 
   const meta = document.createElement('div');
   meta.className = 'message-meta';
+  const botName = el.brandTitle?.textContent || DEFAULT_BRAND_TITLE;
   meta.innerHTML = `
-    <span class="sender">${role === 'user' ? 'You' : `MrBeast OmniChat${mode ? ` (${mode})` : ''}`}</span>
+    <span class="sender">${role === 'user' ? escapeHtml(state.user?.name || 'You') : `${escapeHtml(botName)}${mode ? ` (${escapeHtml(mode)})` : ''}`}</span>
     ${languageName ? `<span class="lang-tag">${escapeHtml(languageName)}</span>` : ''}
   `;
 
@@ -252,6 +302,137 @@ function renderChannels(kb) {
   }
 }
 
+function showView(viewName) {
+  if (viewName === 'workspace' && state.user) {
+    el.homeView.classList.add('hidden');
+    el.workspaceView.classList.remove('hidden');
+  } else {
+    el.workspaceView.classList.add('hidden');
+    el.homeView.classList.remove('hidden');
+  }
+}
+
+function renderAuthState() {
+  const user = state.user;
+  if (!user) {
+    el.signedOutPanel.classList.remove('hidden');
+    el.signedInPanel.classList.add('hidden');
+    el.quotaPill.classList.add('hidden');
+    el.navHomeBtn.classList.add('hidden');
+    el.navChatBtn.classList.add('hidden');
+    el.logoutBtn.classList.add('hidden');
+    showView('home');
+    return;
+  }
+
+  el.signedOutPanel.classList.add('hidden');
+  el.signedInPanel.classList.remove('hidden');
+  el.quotaPill.classList.remove('hidden');
+  el.navHomeBtn.classList.remove('hidden');
+  el.navChatBtn.classList.remove('hidden');
+  el.logoutBtn.classList.remove('hidden');
+
+  const q = user.quota || {};
+  const quotaLabel = q.sameDayPassActive
+    ? `${q.dailyUsed} chats today (Same-Day Pass Active)`
+    : `${q.dailyUsed} / ${q.dailyLimit} chats today`;
+
+  el.quotaPill.textContent = quotaLabel;
+  el.homeQuotaText.textContent = quotaLabel;
+
+  const roleText =
+    user.role === 'creator'
+      ? q.subscriptionActive
+        ? 'Creator ($25/mo Active)'
+        : 'Creator (Subscription Needed)'
+      : 'User (Free 5/day)';
+
+  el.homePlanBadge.textContent = roleText;
+  el.welcomeUserTitle.textContent = `Welcome, ${user.name}`;
+  el.welcomeUserMeta.textContent = `${user.email} • ${roleText}`;
+}
+
+function openBillingModal(reason = 'limit', customDesc = null) {
+  const q = state.user?.quota || {};
+  if (reason === 'creator_sub') {
+    el.billingModalTitle.textContent = 'Activate Creator Subscription ($25/month)';
+    el.billingModalDesc.textContent =
+      customDesc ||
+      'Creator accounts require the $25/month Creator Subscription (50 chats/day + full Creator Channel tools).';
+  } else {
+    el.billingModalTitle.textContent = 'Daily Chat Limit Reached — Continue Today';
+    el.billingModalDesc.textContent =
+      customDesc ||
+      `You have used ${q.dailyUsed || q.dailyLimit}/${q.dailyLimit || 5} chats allowed for today. Pay $2.99 for a Same-Day Pass to continue chatting today, or subscribe to Creator ($25/month).`;
+  }
+
+  el.billingModeNote.textContent =
+    state.paymentMode === 'stripe'
+      ? 'Payment Mode: Live Stripe Checkout.'
+      : 'Payment Mode: Sandbox Test Checkout (add STRIPE_SECRET_KEY in .env for real Stripe charges).';
+
+  el.billingModal.classList.remove('hidden');
+}
+
+async function startCheckout(plan) {
+  const btn = plan === 'creator_monthly' ? el.payCreatorBtn : el.paySameDayBtn;
+  btn.disabled = true;
+
+  try {
+    const res = await fetch('/api/billing/create-checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Checkout failed.');
+      return;
+    }
+
+    if (data.mode === 'stripe' && data.checkoutUrl) {
+      window.location.href = data.checkoutUrl;
+      return;
+    }
+
+    // Sandbox test completion when STRIPE_SECRET_KEY is not configured
+    const doneRes = await fetch('/api/billing/sandbox-complete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan })
+    });
+    const doneData = await doneRes.json();
+    if (doneRes.ok && doneData.user) {
+      state.user = doneData.user;
+      renderAuthState();
+      el.billingModal.classList.add('hidden');
+      showView('workspace');
+    } else {
+      alert(doneData.error || 'Unable to activate plan.');
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function refreshAuthMe() {
+  const res = await fetch('/api/auth/me');
+  const data = await res.json();
+  state.user = data.user || null;
+  state.paymentMode = data.paymentMode || 'sandbox';
+  state.pricing = data.pricing || null;
+
+  if (data.creatorContactEmail || data.supportEmail) {
+    const parts = [];
+    if (data.creatorContactEmail) parts.push(`Creator: ${data.creatorContactEmail}`);
+    if (data.supportEmail) parts.push(`Support: ${data.supportEmail}`);
+    el.contactFooter.textContent = parts.join(' • ');
+    el.contactFooter.classList.remove('hidden');
+  }
+
+  renderAuthState();
+}
+
 async function refreshHealthAndKb() {
   const [healthRes, kbRes] = await Promise.all([fetch('/api/health'), fetch('/api/kb')]);
   const health = await healthRes.json();
@@ -297,6 +478,11 @@ async function syncLiveData() {
 }
 
 async function sendChatMessage(messageText, overrideLang = null) {
+  if (!state.user) {
+    showView('home');
+    return;
+  }
+
   const selectedLang = overrideLang || el.languageSelect.value || 'auto';
   appendMessage({ role: 'user', text: messageText });
   el.sendBtn.disabled = true;
@@ -312,9 +498,34 @@ async function sendChatMessage(messageText, overrideLang = null) {
       })
     });
     const data = await res.json();
+
+    if (res.status === 401) {
+      state.user = null;
+      renderAuthState();
+      return;
+    }
+
+    if (res.status === 402) {
+      if (data.quota && state.user) {
+        state.user.quota = data.quota;
+        renderAuthState();
+      }
+      openBillingModal(
+        data.code === 'CREATOR_SUBSCRIPTION_REQUIRED' ? 'creator_sub' : 'limit',
+        data.error
+      );
+      appendMessage({ role: 'bot', text: data.error });
+      return;
+    }
+
     if (!res.ok) {
       appendMessage({ role: 'bot', text: data.error || 'Error generating response.' });
       return;
+    }
+
+    if (data.quota && state.user) {
+      state.user.quota = data.quota;
+      renderAuthState();
     }
 
     el.detectedLangPill.textContent = `Detected: ${data.languageName} (${data.detectedLanguage})`;
@@ -389,19 +600,17 @@ function setupVoiceInput() {
   });
 }
 
-const DEFAULT_LOGO_PATH = '/assets/logo-beast.svg';
-const DEFAULT_BRAND_TITLE = 'MrBeast OmniChat';
-
 function applyBrandLogo(logoSrc = DEFAULT_LOGO_PATH) {
   const src = logoSrc || DEFAULT_LOGO_PATH;
   if (el.brandLogoImg) el.brandLogoImg.src = src;
+  if (el.heroLogoImg) el.heroLogoImg.src = src;
   if (el.logoPreviewImg) el.logoPreviewImg.src = src;
   if (el.appFavicon) el.appFavicon.href = src;
-  document.querySelectorAll('.logo-preset-btn').forEach((btn) => {
+  document.querySelectorAll('.logo-preset-btn, .swatch').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.logo === src);
   });
   try {
-    localStorage.setItem('mrbeast-omnichat-logo', src);
+    localStorage.setItem('mrbeast-bot-logo', src);
   } catch {
     // Ignore storage errors
   }
@@ -415,7 +624,7 @@ function applyBrandTitle(title = DEFAULT_BRAND_TITLE) {
   }
   document.title = `${clean} — Multilingual Creator Intelligence`;
   try {
-    localStorage.setItem('mrbeast-omnichat-brand-title', clean);
+    localStorage.setItem('mrbeast-bot-brand-title', clean);
   } catch {
     // Ignore storage errors
   }
@@ -425,8 +634,8 @@ function setupLogoSystem() {
   let savedLogo = DEFAULT_LOGO_PATH;
   let savedTitle = DEFAULT_BRAND_TITLE;
   try {
-    savedLogo = localStorage.getItem('mrbeast-omnichat-logo') || DEFAULT_LOGO_PATH;
-    savedTitle = localStorage.getItem('mrbeast-omnichat-brand-title') || DEFAULT_BRAND_TITLE;
+    savedLogo = localStorage.getItem('mrbeast-bot-logo') || DEFAULT_LOGO_PATH;
+    savedTitle = localStorage.getItem('mrbeast-bot-brand-title') || DEFAULT_BRAND_TITLE;
   } catch {
     // Ignore storage errors
   }
@@ -443,7 +652,7 @@ function setupLogoSystem() {
     if (e.target === el.logoModal) closeLogoModal();
   });
 
-  document.querySelectorAll('.logo-preset-btn').forEach((btn) => {
+  document.querySelectorAll('.logo-preset-btn, .swatch').forEach((btn) => {
     btn.addEventListener('click', () => applyBrandLogo(btn.dataset.logo));
   });
 
@@ -473,22 +682,133 @@ function applyTheme(themeName = 'default') {
     el.themeSelect.value = themeName;
   }
   try {
-    localStorage.setItem('mrbeast-omnichat-theme', themeName);
+    localStorage.setItem('mrbeast-bot-theme', themeName);
   } catch {
-    // Ignore storage errors in restricted contexts
+    // Ignore storage errors
   }
+}
+
+function updateAuthFormLabels() {
+  const isCreator = state.selectedRole === 'creator';
+  const isRegister = state.authMode === 'register';
+  el.roleCreatorCard.classList.toggle('active', isCreator);
+  el.roleUserCard.classList.toggle('active', !isCreator);
+  el.authTabRegister.classList.toggle('active', isRegister);
+  el.authTabLogin.classList.toggle('active', !isRegister);
+  el.nameFieldWrap.classList.toggle('hidden', !isRegister);
+
+  const roleTitle = isCreator ? 'Creator ($25/mo)' : 'User';
+  el.authSubmitBtn.textContent = isRegister
+    ? `Create ${roleTitle} Account & Continue`
+    : `Sign In as ${roleTitle}`;
+}
+
+function setupAuthAndBilling() {
+  el.roleCreatorCard.addEventListener('click', () => {
+    state.selectedRole = 'creator';
+    updateAuthFormLabels();
+  });
+
+  el.roleUserCard.addEventListener('click', () => {
+    state.selectedRole = 'user';
+    updateAuthFormLabels();
+  });
+
+  el.authTabRegister.addEventListener('click', () => {
+    state.authMode = 'register';
+    updateAuthFormLabels();
+  });
+
+  el.authTabLogin.addEventListener('click', () => {
+    state.authMode = 'login';
+    updateAuthFormLabels();
+  });
+
+  el.authForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    el.authError.classList.add('hidden');
+    el.authSubmitBtn.disabled = true;
+
+    try {
+      const endpoint = state.authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: el.authName.value.trim(),
+          email: el.authEmail.value.trim(),
+          password: el.authPassword.value,
+          role: state.selectedRole
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        el.authError.textContent = data.error || 'Authentication failed.';
+        el.authError.classList.remove('hidden');
+        return;
+      }
+
+      state.user = data.user;
+      renderAuthState();
+
+      if (state.user.quota?.needsCreatorSubscription) {
+        openBillingModal('creator_sub');
+      } else {
+        showView('workspace');
+      }
+    } finally {
+      el.authSubmitBtn.disabled = false;
+    }
+  });
+
+  el.enterWorkspaceBtn.addEventListener('click', () => {
+    if (state.user?.quota?.needsCreatorSubscription) {
+      openBillingModal('creator_sub');
+    } else {
+      showView('workspace');
+    }
+  });
+
+  el.navHomeBtn.addEventListener('click', () => showView('home'));
+  el.navChatBtn.addEventListener('click', () => {
+    if (state.user?.quota?.needsCreatorSubscription) {
+      openBillingModal('creator_sub');
+    } else {
+      showView('workspace');
+    }
+  });
+
+  el.logoutBtn.addEventListener('click', async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    state.user = null;
+    state.history = [];
+    renderAuthState();
+  });
+
+  el.homeUpgradeBtn.addEventListener('click', () => openBillingModal('creator_sub'));
+  el.workspaceUpgradeBtn.addEventListener('click', () => openBillingModal('limit'));
+  el.billingModalClose.addEventListener('click', () => el.billingModal.classList.add('hidden'));
+  el.billingModal.addEventListener('click', (e) => {
+    if (e.target === el.billingModal) el.billingModal.classList.add('hidden');
+  });
+
+  el.paySameDayBtn.addEventListener('click', () => startCheckout('same_day_pass'));
+  el.payCreatorBtn.addEventListener('click', () => startCheckout('creator_monthly'));
+
+  updateAuthFormLabels();
 }
 
 async function init() {
   let savedTheme = 'default';
   try {
-    savedTheme = localStorage.getItem('mrbeast-omnichat-theme') || 'default';
+    savedTheme = localStorage.getItem('mrbeast-bot-theme') || 'default';
   } catch {
     savedTheme = 'default';
   }
   applyTheme(savedTheme);
   el.themeSelect?.addEventListener('change', (e) => applyTheme(e.target.value));
   setupLogoSystem();
+  setupAuthAndBilling();
 
   const langRes = await fetch('/api/languages');
   const langJson = await langRes.json();
@@ -501,9 +821,9 @@ async function init() {
     el.languageSelect.appendChild(opt);
   }
 
-  document.querySelectorAll('.tab').forEach((btn) => {
+  document.querySelectorAll('.tab[data-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.tab[data-filter]').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       state.channelFilter = btn.dataset.filter;
       if (state.kb) renderChannels(state.kb);
@@ -531,9 +851,26 @@ async function init() {
   });
 
   setupVoiceInput();
-  await refreshHealthAndKb();
+  await Promise.all([refreshAuthMe(), refreshHealthAndKb()]);
 
-  // Auto-sync live feeds on first load if not yet synced
+  // Handle Stripe Checkout return if present in URL
+  const params = new URLSearchParams(window.location.search);
+  const stripeSessionId = params.get('stripe_session_id');
+  if (stripeSessionId && state.user) {
+    const verifyRes = await fetch('/api/billing/verify-stripe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: stripeSessionId })
+    });
+    const verifyData = await verifyRes.json();
+    if (verifyRes.ok && verifyData.user) {
+      state.user = verifyData.user;
+      renderAuthState();
+      showView('workspace');
+    }
+    window.history.replaceState({}, '', '/');
+  }
+
   if (state.kb && !state.kb.lastSyncedAt) {
     await syncLiveData();
   }

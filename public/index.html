@@ -3,27 +3,35 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MrBeast OmniChat — Multilingual Creator Intelligence</title>
-  <link id="app-favicon" rel="icon" type="image/svg+xml" href="/assets/logo-beast.svg" />
+  <title>Mr. Beast Bot — Multilingual Creator Intelligence</title>
+  <link id="app-favicon" rel="icon" type="image/svg+xml" href="/assets/logo-mrbeast-cyan.svg" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <button id="brand-logo-btn" class="brand-logo-btn" type="button" title="Customize website logo">
-          <img id="brand-logo-img" src="/assets/logo-beast.svg" alt="MrBeast OmniChat logo" />
+        <button id="brand-logo-btn" class="brand-logo-btn" type="button" title="Customize Mr. Beast Bot logo">
+          <img id="brand-logo-img" src="/assets/logo-mrbeast-cyan.svg" alt="Mr. Beast Bot logo" />
         </button>
         <div>
-          <h1 id="brand-title">MrBeast OmniChat</h1>
-          <p class="subtitle">Omnichannel Collector (17 YouTube Channels + Verified Socials) • Universal Language & Voice AI</p>
+          <h1 id="brand-title">Mr. Beast Bot</h1>
+          <p class="subtitle">17 YouTube Channels + Verified Socials • Universal Language &amp; Voice AI</p>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <button id="logo-studio-btn" class="btn btn-subtle" type="button" title="Change or upload logo">
+        <div class="color-swatches" title="Switch Mr. Beast Bot logo color">
+          <button class="swatch swatch-cyan active" data-logo="/assets/logo-mrbeast-cyan.svg" type="button" aria-label="Cyan logo"></button>
+          <button class="swatch swatch-pink" data-logo="/assets/logo-mrbeast-pink.svg" type="button" aria-label="Pink logo"></button>
+          <button class="swatch swatch-gold" data-logo="/assets/logo-mrbeast-gold.svg" type="button" aria-label="Gold logo"></button>
+          <button class="swatch swatch-emerald" data-logo="/assets/logo-mrbeast-emerald.svg" type="button" aria-label="Emerald logo"></button>
+        </div>
+
+        <button id="logo-studio-btn" class="btn btn-subtle" type="button" title="Open Brand & Logo Studio">
           ✦ Logo
         </button>
+
         <label class="theme-picker" for="theme-select">
           <span>Theme</span>
           <select id="theme-select" aria-label="Background theme">
@@ -33,15 +41,153 @@
             <option value="gradient-sunset">Sunset Beast Gradient</option>
           </select>
         </label>
+
         <span id="ai-mode-pill" class="pill pill-muted">Checking engine...</span>
         <span id="sync-status-pill" class="pill pill-muted">Not synced</span>
+        <span id="quota-pill" class="pill pill-accent hidden">0 / 5 chats today</span>
+
+        <button id="nav-home-btn" class="btn btn-subtle hidden" type="button">Homepage</button>
+        <button id="nav-chat-btn" class="btn btn-primary hidden" type="button">Open Chat</button>
+        <button id="logout-btn" class="btn btn-subtle hidden" type="button">Sign Out</button>
         <button id="sync-btn" class="btn btn-primary" type="button">
           <span class="btn-icon">⟳</span> Sync Live Data
         </button>
       </div>
     </header>
 
-    <main class="workspace">
+    <!-- NEW HOMEPAGE INTERFACE -->
+    <section id="home-view" class="home-view">
+      <div class="hero-card">
+        <div class="hero-left">
+          <div class="hero-logo-row">
+            <img id="hero-logo-img" class="hero-logo-img" src="/assets/logo-mrbeast-cyan.svg" alt="Mr. Beast Bot emblem" />
+            <div class="hero-color-bar">
+              <span class="badge">Same Logo • 4 Color Editions</span>
+              <div class="color-swatches">
+                <button class="swatch swatch-cyan active" data-logo="/assets/logo-mrbeast-cyan.svg" type="button" title="Cyan Beast"></button>
+                <button class="swatch swatch-pink" data-logo="/assets/logo-mrbeast-pink.svg" type="button" title="Pink Beast"></button>
+                <button class="swatch swatch-gold" data-logo="/assets/logo-mrbeast-gold.svg" type="button" title="Gold Beast"></button>
+                <button class="swatch swatch-emerald" data-logo="/assets/logo-mrbeast-emerald.svg" type="button" title="Emerald Beast"></button>
+              </div>
+            </div>
+          </div>
+
+          <h2>Meet <span>Mr. Beast Bot</span></h2>
+          <p class="hero-lead">
+            Ask anything about Jimmy Donaldson (MrBeast) in <strong>any language</strong> by typing or speaking aloud.
+            Live-synced across all <strong>17 official YouTube channels</strong> (English, Spanish, Portuguese, Hindi, French, Russian &amp; multi-audio tracks),
+            <strong>Instagram</strong>, <strong>X/Twitter</strong>, <strong>Facebook</strong>, <strong>Threads</strong>, <strong>Twitch</strong>, and <strong>Wikipedia/Wikidata</strong>.
+          </p>
+
+          <div class="hero-stats">
+            <div class="stat-box">
+              <strong>17</strong>
+              <span>YouTube Channels</span>
+            </div>
+            <div class="stat-box">
+              <strong>235+</strong>
+              <span>Synced Videos</span>
+            </div>
+            <div class="stat-box">
+              <strong>All Languages</strong>
+              <span>Voice + Text Reply</span>
+            </div>
+            <div class="stat-box">
+              <strong>5 / 50</strong>
+              <span>Daily Chat Plans</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="auth-card">
+          <div id="signed-out-panel">
+            <div class="auth-header">
+              <h3>Sign In to Mr. Beast Bot</h3>
+              <p>Choose your account type to start chatting</p>
+            </div>
+
+            <div class="role-cards" role="radiogroup" aria-label="Account Role">
+              <button id="role-creator-card" class="role-card" data-role="creator" type="button">
+                <div class="role-top">
+                  <strong>1. Creator</strong>
+                  <span class="price-tag">$25 / mo</span>
+                </div>
+                <ul>
+                  <li>50 chats per day limit</li>
+                  <li>Full YouTube + Social sync dashboard</li>
+                  <li>Same-day continuation pass ($2.99) if limit crossed</li>
+                </ul>
+              </button>
+
+              <button id="role-user-card" class="role-card active" data-role="user" type="button">
+                <div class="role-top">
+                  <strong>2. User</strong>
+                  <span class="price-tag free">Free</span>
+                </div>
+                <ul>
+                  <li>5 chats per day free</li>
+                  <li>All languages + voice speech</li>
+                  <li>Pay $2.99 Same-Day Pass to continue if you cross 5/day</li>
+                </ul>
+              </button>
+            </div>
+
+            <div class="auth-mode-tabs">
+              <button id="auth-tab-register" class="tab active" data-mode="register" type="button">Create Account</button>
+              <button id="auth-tab-login" class="tab" data-mode="login" type="button">Sign In</button>
+            </div>
+
+            <form id="auth-form" class="auth-form">
+              <div id="name-field-wrap" class="form-field">
+                <label for="auth-name">Display Name</label>
+                <input id="auth-name" type="text" placeholder="Your name" />
+              </div>
+              <div class="form-field">
+                <label for="auth-email">Email Address</label>
+                <input id="auth-email" type="email" placeholder="you@gmail.com" required />
+              </div>
+              <div class="form-field">
+                <label for="auth-password">Password</label>
+                <input id="auth-password" type="password" minlength="6" placeholder="At least 6 characters" required />
+              </div>
+              <p id="auth-error" class="form-error hidden"></p>
+              <button id="auth-submit-btn" class="btn btn-primary btn-full" type="submit">
+                Create User Account &amp; Start
+              </button>
+            </form>
+          </div>
+
+          <div id="signed-in-panel" class="signed-in-panel hidden">
+            <div class="auth-header">
+              <h3 id="welcome-user-title">Welcome back!</h3>
+              <p id="welcome-user-meta"></p>
+            </div>
+
+            <div class="quota-summary-box">
+              <div>
+                <span class="item-sub">Today's Chat Limit</span>
+                <strong id="home-quota-text">0 / 5 chats used today</strong>
+              </div>
+              <span id="home-plan-badge" class="badge">User Plan</span>
+            </div>
+
+            <div class="signed-in-actions">
+              <button id="enter-workspace-btn" class="btn btn-primary btn-full" type="button">
+                Enter Mr. Beast Bot Chat →
+              </button>
+              <button id="home-upgrade-btn" class="btn btn-full" type="button">
+                Upgrade / Manage Subscription ($25/mo Creator)
+              </button>
+            </div>
+          </div>
+
+          <p id="contact-footer" class="contact-footer hidden"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAIN CHATBOT WORKSPACE -->
+    <main id="workspace-view" class="workspace hidden">
       <aside class="sidebar">
         <section class="panel">
           <div class="panel-header">
@@ -68,7 +214,7 @@
       <section class="chat-area">
         <div class="chat-controls">
           <div class="control-group">
-            <label for="language-select">Chat & Voice Language</label>
+            <label for="language-select">Chat &amp; Voice Language</label>
             <select id="language-select"></select>
           </div>
 
@@ -78,11 +224,12 @@
               <span>Auto-Speak Replies (TTS)</span>
             </label>
             <span id="detected-lang-pill" class="pill pill-accent">Detected: Auto</span>
+            <button id="workspace-upgrade-btn" class="btn btn-subtle" type="button">💳 Plans / Pay</button>
           </div>
         </div>
 
         <div class="quick-prompts" id="quick-prompts">
-          <button class="chip" data-lang="en" data-prompt="List all verified MrBeast social media accounts and YouTube language channels." type="button">🇺🇸 All Accounts & Channels</button>
+          <button class="chip" data-lang="en" data-prompt="List all verified MrBeast social media accounts and YouTube language channels." type="button">🇺🇸 All Accounts &amp; Channels</button>
           <button class="chip" data-lang="hi" data-prompt="MrBeast के सभी YouTube चैनल, Instagram और सबसे नए वीडियो के बारे में बताओ।" type="button">🇮🇳 हिन्दी में पूछें</button>
           <button class="chip" data-lang="es" data-prompt="¿Cuáles son todos los canales de YouTube en español y redes sociales oficiales de MrBeast?" type="button">🇪🇸 Preguntar en Español</button>
           <button class="chip" data-lang="pt" data-prompt="Quais são os canais do MrBeast no Brasil e suas redes sociais verificadas?" type="button">🇧🇷 Perguntar em Português</button>
@@ -94,11 +241,11 @@
         <div id="chat-messages" class="chat-messages" aria-live="polite">
           <div class="message bot">
             <div class="message-meta">
-              <span class="sender">MrBeast OmniChat</span>
+              <span class="sender">Mr. Beast Bot</span>
               <span class="lang-tag">Universal Multilingual</span>
             </div>
             <div class="message-body">
-              <p>Welcome! I collect verified data on <strong>MrBeast (Jimmy Donaldson)</strong> across all <strong>17 official YouTube channels</strong> (including Spanish, Portuguese, Hindi, French, and Russian channels + multi-language audio tracks), <strong>Instagram</strong>, <strong>X/Twitter</strong>, <strong>Facebook</strong>, <strong>Threads</strong>, <strong>Twitch</strong>, and <strong>Wikipedia/Wikidata</strong>.</p>
+              <p>Welcome to <strong>Mr. Beast Bot</strong>! I collect verified data on <strong>MrBeast (Jimmy Donaldson)</strong> across all <strong>17 official YouTube channels</strong> (including Spanish, Portuguese, Hindi, French, and Russian channels + multi-language audio tracks), <strong>Instagram</strong>, <strong>X/Twitter</strong>, <strong>Facebook</strong>, <strong>Threads</strong>, <strong>Twitch</strong>, and <strong>Wikipedia/Wikidata</strong>.</p>
               <p>Type or click the <strong>Microphone</strong> to speak in <em>any</em> language — I will automatically detect your language, reply in that exact language, and speak back in the same language.</p>
             </div>
           </div>
@@ -121,6 +268,7 @@
     </main>
   </div>
 
+  <!-- Channel Video Details Modal -->
   <div id="channel-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
@@ -131,35 +279,40 @@
     </div>
   </div>
 
+  <!-- Brand & Logo Studio Modal -->
   <div id="logo-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>Brand & Logo System</h3>
+        <h3>Mr. Beast Bot — Brand &amp; Logo Colors</h3>
         <button id="logo-modal-close" class="btn-close" type="button">✕</button>
       </div>
       <div class="modal-body">
         <div class="logo-preview-row">
-          <img id="logo-preview-img" class="logo-preview-img" src="/assets/logo-beast.svg" alt="Logo preview" />
+          <img id="logo-preview-img" class="logo-preview-img" src="/assets/logo-mrbeast-cyan.svg" alt="Logo preview" />
           <div class="logo-name-wrap">
             <label for="brand-name-input">Website Brand Title</label>
-            <input id="brand-name-input" type="text" maxlength="40" value="MrBeast OmniChat" />
+            <input id="brand-name-input" type="text" maxlength="40" value="Mr. Beast Bot" />
           </div>
         </div>
 
         <div>
-          <p class="section-label">Built-in Logo Marks</p>
-          <div class="logo-presets">
-            <button class="logo-preset-btn" data-logo="/assets/logo-beast.svg" type="button">
-              <img src="/assets/logo-beast.svg" alt="Beast Crest" />
-              <span>Beast Crest</span>
+          <p class="section-label">Same Mr. Beast Bot Logo — Different Color Editions</p>
+          <div class="logo-presets logo-presets-4">
+            <button class="logo-preset-btn" data-logo="/assets/logo-mrbeast-cyan.svg" type="button">
+              <img src="/assets/logo-mrbeast-cyan.svg" alt="Cyan Edition" />
+              <span>Electric Cyan</span>
             </button>
-            <button class="logo-preset-btn" data-logo="/assets/logo-globe.svg" type="button">
-              <img src="/assets/logo-globe.svg" alt="Global Voice" />
-              <span>Global Voice</span>
+            <button class="logo-preset-btn" data-logo="/assets/logo-mrbeast-pink.svg" type="button">
+              <img src="/assets/logo-mrbeast-pink.svg" alt="Pink Edition" />
+              <span>Beast Pink</span>
             </button>
-            <button class="logo-preset-btn" data-logo="/assets/logo-bolt.svg" type="button">
-              <img src="/assets/logo-bolt.svg" alt="Electric Bolt" />
-              <span>Electric Bolt</span>
+            <button class="logo-preset-btn" data-logo="/assets/logo-mrbeast-gold.svg" type="button">
+              <img src="/assets/logo-mrbeast-gold.svg" alt="Gold Edition" />
+              <span>Gold Edition</span>
+            </button>
+            <button class="logo-preset-btn" data-logo="/assets/logo-mrbeast-emerald.svg" type="button">
+              <img src="/assets/logo-mrbeast-emerald.svg" alt="Emerald Edition" />
+              <span>Emerald Neon</span>
             </button>
           </div>
         </div>
@@ -169,6 +322,45 @@
           <input id="logo-upload-input" type="file" accept="image/*" hidden />
           <button id="logo-reset-btn" class="btn" type="button">Reset Default</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Payment / Daily Limit Paywall Modal -->
+  <div id="billing-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="billing-modal-title">Continue Chatting Today</h3>
+        <button id="billing-modal-close" class="btn-close" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="billing-modal-desc" class="billing-desc"></p>
+
+        <div class="billing-options">
+          <div class="billing-plan-card">
+            <div class="role-top">
+              <strong>Same-Day Continuation Pass</strong>
+              <span class="price-tag">$2.99 today</span>
+            </div>
+            <p class="item-sub">Crossed today's daily chat limit? Unlock unlimited chats for the rest of today immediately.</p>
+            <button id="pay-same-day-btn" class="btn btn-primary btn-full" type="button">
+              Pay $2.99 — Continue Same-Day Chat
+            </button>
+          </div>
+
+          <div class="billing-plan-card featured">
+            <div class="role-top">
+              <strong>Creator Subscription</strong>
+              <span class="price-tag">$25 / month</span>
+            </div>
+            <p class="item-sub">50 chats per day, Creator profile badge, and priority access across all 17 MrBeast channels.</p>
+            <button id="pay-creator-btn" class="btn btn-primary btn-full" type="button">
+              Subscribe $25/month — Creator Plan
+            </button>
+          </div>
+        </div>
+
+        <p id="billing-mode-note" class="item-sub"></p>
       </div>
     </div>
   </div>
