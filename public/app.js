@@ -777,7 +777,7 @@ function initGoogleSignInButton() {
         size: 'large',
         shape: 'pill',
         text: 'continue_with',
-        width: Math.min(330, window.innerWidth - 70)
+        width: Math.min(300, Math.max(220, window.innerWidth - 96))
       });
       el.googleGisBtn.classList.remove('hidden');
       el.googleFallbackBtn.classList.add('hidden');

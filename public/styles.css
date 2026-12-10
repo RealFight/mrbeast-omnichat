@@ -297,26 +297,37 @@ body[data-theme="light-peach"] {
 .home-view {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   align-items: stretch;
+  min-width: 0;
 }
 
 .hero-card {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 26px;
   display: grid;
-  grid-template-columns: 1.12fr 0.98fr;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.98fr);
   gap: 24px;
-  align-items: center;
+  align-items: start;
+}
+
+.hero-left,
+.auth-card {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .hero-logo-row {
   display: flex;
   align-items: center;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 14px;
   margin-bottom: 14px;
 }
 
@@ -1466,8 +1477,22 @@ body[data-theme="light-peach"] {
   }
 
   .hero-card {
-    padding: 16px;
-    gap: 16px;
+    padding: 14px;
+    gap: 14px;
+  }
+
+  .auth-card {
+    padding: 14px;
+  }
+
+  .badge {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .google-gis-slot {
+    max-width: 100%;
+    overflow: hidden;
   }
 
   .hero-left h2 {
