@@ -172,3 +172,57 @@ export function retrieveRelevantChunks(kb, query, topK = 6) {
   }
   return selected;
 }
+
+/**
+ * Retrieves relevant YouTube video cards matching the query (or latest main-channel videos as fallback).
+ */
+export function retrieveRelevantVideos(kb, query, maxVideos = 3) {
+  const terms = extractSearchTerms(query);
+  const allVideos = [];
+
+  for (const ch of kb.youtube?.channels || []) {
+    for (const v of ch.videos || []) {
+      if (!v.videoId || !v.title) continue;
+      allVideos.push({
+        videoId: v.videoId,
+        title: v.title,
+        url: v.url,
+        thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
+        publishedAt: v.publishedAt || '',
+        channelName: ch.liveTitle || ch.name,
+        channelHandle: ch.handle,
+        category: ch.category,
+        language: ch.language
+      });
+    }
+  }
+
+  if (allVideos.length === 0) return [];
+
+  const scored = allVideos.map((v) => {
+    const hay = `${v.title} ${v.channelName} ${v.channelHandle} ${v.language}`.toLowerCase();
+    let score = 0;
+    for (const t of terms) {
+      if (hay.includes(t)) score += t.length >= 4 ? 3 : 1;
+    }
+    if (v.category === 'core') score += 0.25;
+    return { video: v, score };
+  });
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return (b.video.publishedAt || '').localeCompare(a.video.publishedAt || '');
+  });
+
+  const matched = scored.filter((s) => s.score > 1).slice(0, maxVideos).map((s) => s.video);
+  if (matched.length > 0) return matched;
+
+  // Fallback to newest videos on core channels if query asks about videos/channels generally
+  if (/video|latest|new|watch|youtube|चैनल|वीडियो|vídeo|vidéo|فيديو|動画|영상|视频/i.test(query)) {
+    return allVideos
+      .filter((v) => v.category === 'core')
+      .sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || ''))
+      .slice(0, maxVideos);
+  }
+  return [];
+}

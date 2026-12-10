@@ -4,10 +4,17 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadEnv, ROOT_DIR } from './config/env.js';
 import { loadKnowledgeBase, syncAll } from './collector/index.js';
+import { startAutoSyncScheduler } from './collector/scheduler.js';
 import { SUPPORTED_LANGUAGES } from './nlp/language.js';
-import { generateChatResponse } from './nlp/chatbot.js';
+import { generateChatResponse, streamChatResponse, synthesizeSpeechWav } from './nlp/chatbot.js';
+import { generateCreatorTitleAnalysis, localizeCreatorContent, generateTriviaQuestion } from './nlp/studio.js';
 import { createUsersStore, PRICING_PLANS, USERS_DB_PATH } from './store/usersStore.js';
-import { createCheckout, verifyStripeCheckoutSession } from './billing/payments.js';
+import {
+  createCheckout,
+  createStripePortalSession,
+  verifyStripeCheckoutSession,
+  verifyStripeWebhookEvent
+} from './billing/payments.js';
 import { verifyGoogleIdToken } from './auth/googleAuth.js';
 
 loadEnv();
@@ -50,17 +57,19 @@ function buildSessionCookie(token, maxAgeSeconds = 60 * 60 * 24 * 30) {
   return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
 }
 
-async function readJsonBody(req, maxBytes = 1024 * 1024) {
+async function readRawBody(req, maxBytes = 1024 * 1024) {
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > maxBytes) {
-      throw new Error('Request body too large');
-    }
+    if (total > maxBytes) throw new Error('Request body too large');
     chunks.push(chunk);
   }
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function readJsonBody(req, maxBytes = 1024 * 1024) {
+  const raw = (await readRawBody(req, maxBytes)).trim();
   return raw ? JSON.parse(raw) : {};
 }
 
@@ -85,19 +94,42 @@ function serveStatic(reqPath, res) {
   fs.createReadStream(resolved).pipe(res);
 }
 
+function formatLimitErrorMessage(gate, currentUser) {
+  if (gate.code === 'BASIC_LIMIT_REACHED') {
+    return `Basic Tier daily limit (${gate.quota.limit} chats/day) reached. Upgrade to Pro ($${PRICING_PLANS.PRO_MONTHLY_PRICE_USD}/month) for unlimited chats.`;
+  }
+  if (currentUser.role === 'creator') {
+    return `You used all ${PRICING_PLANS.CREATOR_FREE_PERMANENT_CHATS} permanent free Creator chats. Upgrade to Basic ($${PRICING_PLANS.BASIC_MONTHLY_PRICE_USD}/mo) or Pro ($${PRICING_PLANS.PRO_MONTHLY_PRICE_USD}/mo) to continue.`;
+  }
+  const resetDate = gate.quota.resetAt ? gate.quota.resetAt.slice(0, 10) : 'next week';
+  return `You used all ${PRICING_PLANS.USER_WEEKLY_FREE_CHATS} temporary free chats for this 1-week window (resets ${resetDate}). Upgrade to Basic ($${PRICING_PLANS.BASIC_MONTHLY_PRICE_USD}/mo) or Pro ($${PRICING_PLANS.PRO_MONTHLY_PRICE_USD}/mo) to continue now.`;
+}
+
 /**
  * Creates the HTTP server instance (exported for testing).
  */
 export function createAppServer({
   env = process.env,
   usersDbPath = USERS_DB_PATH,
-  verifyGoogleToken = verifyGoogleIdToken
+  databaseUrl = env.DATABASE_URL || '',
+  verifyGoogleToken = verifyGoogleIdToken,
+  enableAutoSync = false
 } = {}) {
   let kbCache = loadKnowledgeBase();
   let syncInProgress = null;
-  const usersStore = createUsersStore(usersDbPath, env.SESSION_SECRET || null);
+  const usersStore = createUsersStore(usersDbPath, env.SESSION_SECRET || null, databaseUrl);
 
-  function getAuthenticatedUser(req) {
+  const stopScheduler = enableAutoSync
+    ? startAutoSyncScheduler({
+        getCurrentKb: () => kbCache,
+        onSynced: (freshKb) => {
+          kbCache = freshKb;
+        }
+      })
+    : null;
+
+  async function getAuthenticatedUser(req) {
+    await usersStore.init();
     const cookies = parseCookies(req.headers.cookie);
     const token = cookies[SESSION_COOKIE_NAME];
     const userId = usersStore.verifySessionToken(token);
@@ -105,31 +137,35 @@ export function createAppServer({
     return usersStore.findById(userId);
   }
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
     try {
       if (req.method === 'GET' && url.pathname === '/api/health') {
+        await usersStore.init();
         return sendJson(res, 200, {
           ok: true,
           appName: 'Mr. Beast Bot',
           lastSyncedAt: kbCache.lastSyncedAt,
           capabilities: {
             geminiAi: Boolean(env.GEMINI_API_KEY),
+            geminiTts: Boolean(env.GEMINI_API_KEY),
             openAi: Boolean(env.OPENAI_API_KEY),
             youtubeApiV3: Boolean(env.YOUTUBE_API_KEY),
             xApiV2: Boolean(env.X_BEARER_TOKEN),
             metaGraphApi: Boolean(env.META_ACCESS_TOKEN),
             stripeBilling: Boolean(env.STRIPE_SECRET_KEY),
-            googleSignIn: Boolean(env.GOOGLE_CLIENT_ID)
+            stripeWebhook: Boolean(env.STRIPE_WEBHOOK_SECRET),
+            googleSignIn: Boolean(env.GOOGLE_CLIENT_ID),
+            postgresDb: usersStore.isPostgres
           }
         });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/auth/me') {
-        const currentUser = getAuthenticatedUser(req);
+        const currentUser = await getAuthenticatedUser(req);
         return sendJson(res, 200, {
-          user: usersStore.sanitizeUser(currentUser),
+          user: await usersStore.sanitizeUser(currentUser),
           pricing: PRICING_PLANS,
           paymentMode: env.STRIPE_SECRET_KEY ? 'stripe' : 'sandbox',
           googleClientId: env.GOOGLE_CLIENT_ID || null,
@@ -141,7 +177,7 @@ export function createAppServer({
       if (req.method === 'POST' && url.pathname === '/api/auth/register') {
         const body = await readJsonBody(req);
         try {
-          const { user, token } = usersStore.registerOrSignIn({
+          const { user, token } = await usersStore.registerOrSignIn({
             email: body.email,
             password: body.password,
             name: body.name,
@@ -151,7 +187,7 @@ export function createAppServer({
           return sendJson(
             res,
             201,
-            { user: usersStore.sanitizeUser(user) },
+            { user: await usersStore.sanitizeUser(user) },
             { 'Set-Cookie': buildSessionCookie(token) }
           );
         } catch (err) {
@@ -162,7 +198,7 @@ export function createAppServer({
       if (req.method === 'POST' && url.pathname === '/api/auth/login') {
         const body = await readJsonBody(req);
         try {
-          const { user, token } = usersStore.registerOrSignIn({
+          const { user, token } = await usersStore.registerOrSignIn({
             email: body.email,
             password: body.password,
             role: body.role,
@@ -171,7 +207,7 @@ export function createAppServer({
           return sendJson(
             res,
             200,
-            { user: usersStore.sanitizeUser(user) },
+            { user: await usersStore.sanitizeUser(user) },
             { 'Set-Cookie': buildSessionCookie(token) }
           );
         } catch (err) {
@@ -180,12 +216,7 @@ export function createAppServer({
       }
 
       if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
-        return sendJson(
-          res,
-          200,
-          { ok: true },
-          { 'Set-Cookie': buildSessionCookie('', 0) }
-        );
+        return sendJson(res, 200, { ok: true }, { 'Set-Cookie': buildSessionCookie('', 0) });
       }
 
       if (req.method === 'POST' && url.pathname === '/api/auth/google') {
@@ -197,7 +228,7 @@ export function createAppServer({
         const body = await readJsonBody(req);
         try {
           const profile = await verifyGoogleToken(body.credential, env.GOOGLE_CLIENT_ID);
-          const { user, token } = usersStore.signInWithGoogle({
+          const { user, token } = await usersStore.signInWithGoogle({
             email: profile.email,
             name: profile.name,
             googleSub: profile.sub,
@@ -207,7 +238,7 @@ export function createAppServer({
           return sendJson(
             res,
             200,
-            { user: usersStore.sanitizeUser(user) },
+            { user: await usersStore.sanitizeUser(user) },
             { 'Set-Cookie': buildSessionCookie(token) }
           );
         } catch (err) {
@@ -215,20 +246,14 @@ export function createAppServer({
         }
       }
 
+      // Billing Routes
       if (req.method === 'POST' && url.pathname === '/api/billing/create-checkout') {
-        const currentUser = getAuthenticatedUser(req);
-        if (!currentUser) {
-          return sendJson(res, 401, { error: 'Please sign in first.' });
-        }
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) return sendJson(res, 401, { error: 'Please sign in first.' });
         const body = await readJsonBody(req);
         const proto = req.headers['x-forwarded-proto'] || 'http';
         const origin = `${proto}://${req.headers.host || 'localhost:3000'}`;
-        const checkout = await createCheckout({
-          user: currentUser,
-          plan: body.plan,
-          origin,
-          env
-        });
+        const checkout = await createCheckout({ user: currentUser, plan: body.plan, origin, env });
         return sendJson(res, 200, checkout);
       }
 
@@ -236,37 +261,105 @@ export function createAppServer({
         if (env.STRIPE_SECRET_KEY) {
           return sendJson(res, 403, { error: 'Sandbox billing is disabled when Stripe is configured.' });
         }
-        const currentUser = getAuthenticatedUser(req);
-        if (!currentUser) {
-          return sendJson(res, 401, { error: 'Please sign in first.' });
-        }
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) return sendJson(res, 401, { error: 'Please sign in first.' });
         const body = await readJsonBody(req);
-        const updatedUser = usersStore.activateSubscriptionPlan(currentUser.id, body.plan, {
+        const updatedUser = await usersStore.activateSubscriptionPlan(currentUser.id, body.plan, {
           provider: 'sandbox'
         });
         return sendJson(res, 200, { ok: true, user: updatedUser });
       }
 
       if (req.method === 'POST' && url.pathname === '/api/billing/verify-stripe') {
-        const currentUser = getAuthenticatedUser(req);
-        if (!currentUser) {
-          return sendJson(res, 401, { error: 'Please sign in first.' });
-        }
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) return sendJson(res, 401, { error: 'Please sign in first.' });
         const body = await readJsonBody(req);
-        if (!body.sessionId) {
-          return sendJson(res, 400, { error: 'sessionId is required.' });
-        }
+        if (!body.sessionId) return sendJson(res, 400, { error: 'sessionId is required.' });
         const verified = await verifyStripeCheckoutSession(body.sessionId, env);
         if (verified.userId && verified.userId !== currentUser.id) {
           return sendJson(res, 403, { error: 'Checkout session belongs to another user.' });
         }
-        const updatedUser = usersStore.activateSubscriptionPlan(currentUser.id, verified.plan, {
+        const updatedUser = await usersStore.activateSubscriptionPlan(currentUser.id, verified.plan, {
           provider: 'stripe',
+          stripeCustomerId: verified.stripeCustomerId,
           reference: verified.reference
         });
         return sendJson(res, 200, { ok: true, user: updatedUser });
       }
 
+      if (req.method === 'POST' && url.pathname === '/api/billing/portal') {
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) return sendJson(res, 401, { error: 'Please sign in first.' });
+        if (!currentUser.stripeCustomerId || !env.STRIPE_SECRET_KEY) {
+          return sendJson(res, 400, { error: 'Stripe customer portal requires an active Stripe subscription.' });
+        }
+        const proto = req.headers['x-forwarded-proto'] || 'http';
+        const returnUrl = `${proto}://${req.headers.host || 'localhost:3000'}/`;
+        const portalUrl = await createStripePortalSession({
+          customerId: currentUser.stripeCustomerId,
+          returnUrl,
+          env
+        });
+        return sendJson(res, 200, { portalUrl });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/billing/webhook') {
+        const rawBody = await readRawBody(req);
+        try {
+          const event = verifyStripeWebhookEvent(
+            rawBody,
+            req.headers['stripe-signature'],
+            env.STRIPE_WEBHOOK_SECRET
+          );
+          if (event.type === 'checkout.session.completed') {
+            const session = event.data?.object || {};
+            const userId = session.metadata?.userId;
+            const plan = session.metadata?.plan === 'pro' ? 'pro' : 'basic';
+            if (userId) {
+              await usersStore.activateSubscriptionPlan(userId, plan, {
+                provider: 'stripe-webhook',
+                stripeCustomerId: typeof session.customer === 'string' ? session.customer : null,
+                reference: session.id
+              });
+            }
+          } else if (event.type === 'customer.subscription.deleted') {
+            const sub = event.data?.object || {};
+            if (typeof sub.customer === 'string') {
+              await usersStore.downgradeToFreeByCustomerId(sub.customer);
+            }
+          }
+          return sendJson(res, 200, { received: true });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      // Saved Chat Threads
+      if (req.method === 'GET' && url.pathname === '/api/chats') {
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) return sendJson(res, 401, { error: 'Sign in required.' });
+        const threads = await usersStore.listChatThreads(currentUser.id);
+        return sendJson(res, 200, { threads });
+      }
+
+      if (req.method === 'GET' && url.pathname.startsWith('/api/chats/')) {
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) return sendJson(res, 401, { error: 'Sign in required.' });
+        const threadId = url.pathname.slice('/api/chats/'.length);
+        const thread = await usersStore.getChatThread(currentUser.id, threadId);
+        if (!thread) return sendJson(res, 404, { error: 'Thread not found.' });
+        return sendJson(res, 200, { thread });
+      }
+
+      if (req.method === 'DELETE' && url.pathname.startsWith('/api/chats/')) {
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) return sendJson(res, 401, { error: 'Sign in required.' });
+        const threadId = url.pathname.slice('/api/chats/'.length);
+        const deleted = await usersStore.deleteChatThread(currentUser.id, threadId);
+        return sendJson(res, 200, { ok: deleted });
+      }
+
+      // Knowledge Base & Sync
       if (req.method === 'GET' && url.pathname === '/api/languages') {
         return sendJson(res, 200, { languages: SUPPORTED_LANGUAGES });
       }
@@ -290,30 +383,21 @@ export function createAppServer({
         return sendJson(res, 200, { ok: true, kb: updated });
       }
 
+      // Standard Chat (with saved history & rich video cards)
       if (req.method === 'POST' && url.pathname === '/api/chat') {
-        const currentUser = getAuthenticatedUser(req);
+        const currentUser = await getAuthenticatedUser(req);
         if (!currentUser) {
           return sendJson(res, 401, {
             code: 'UNAUTHORIZED',
-            error: 'Please sign in as User or Creator before chatting.'
+            error: 'Please sign in as Creator or User before chatting.'
           });
         }
 
-        const gate = usersStore.checkChatAllowed(currentUser.id);
+        const gate = await usersStore.checkChatAllowed(currentUser.id);
         if (!gate.allowed) {
-          let message;
-          if (gate.code === 'BASIC_LIMIT_REACHED') {
-            message = `Basic Tier daily limit (${gate.quota.limit} chats/day) reached. Upgrade to Pro ($${PRICING_PLANS.PRO_MONTHLY_PRICE_USD}/month) for unlimited chats.`;
-          } else if (currentUser.role === 'creator') {
-            message = `You used all ${PRICING_PLANS.CREATOR_FREE_PERMANENT_CHATS} permanent free Creator chats. Upgrade to Basic ($${PRICING_PLANS.BASIC_MONTHLY_PRICE_USD}/mo) or Pro ($${PRICING_PLANS.PRO_MONTHLY_PRICE_USD}/mo) to continue.`;
-          } else {
-            const resetDate = gate.quota.resetAt ? gate.quota.resetAt.slice(0, 10) : 'next week';
-            message = `You used all ${PRICING_PLANS.USER_WEEKLY_FREE_CHATS} temporary free chats for this 1-week window (resets ${resetDate}). Upgrade to Basic ($${PRICING_PLANS.BASIC_MONTHLY_PRICE_USD}/mo) or Pro ($${PRICING_PLANS.PRO_MONTHLY_PRICE_USD}/mo) to continue now.`;
-          }
-
           return sendJson(res, gate.status, {
             code: gate.code,
-            error: message,
+            error: formatLimitErrorMessage(gate, currentUser),
             quota: gate.quota,
             pricing: PRICING_PLANS
           });
@@ -321,9 +405,7 @@ export function createAppServer({
 
         const body = await readJsonBody(req);
         const message = typeof body.message === 'string' ? body.message.trim() : '';
-        if (!message) {
-          return sendJson(res, 400, { error: 'Message is required.' });
-        }
+        if (!message) return sendJson(res, 400, { error: 'Message is required.' });
 
         const response = await generateChatResponse({
           kb: kbCache,
@@ -333,11 +415,158 @@ export function createAppServer({
           env
         });
 
-        const updatedUser = usersStore.recordChatUsage(currentUser.id);
+        const updatedUser = await usersStore.recordChatUsage(currentUser.id);
+        const thread = await usersStore.appendChatExchange(currentUser.id, body.threadId || null, {
+          userText: message,
+          assistantText: response.reply,
+          meta: {
+            mode: response.mode,
+            languageName: response.nativeName || response.languageName,
+            bcp47: response.bcp47,
+            dir: response.dir,
+            videos: response.videos,
+            sources: response.sources
+          }
+        });
+
         return sendJson(res, 200, {
           ...response,
+          threadId: thread.id,
+          threadTitle: thread.title,
           quota: updatedUser?.quota || null
         });
+      }
+
+      // Streaming SSE Chat
+      if (req.method === 'POST' && url.pathname === '/api/chat/stream') {
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) {
+          return sendJson(res, 401, {
+            code: 'UNAUTHORIZED',
+            error: 'Please sign in as Creator or User before chatting.'
+          });
+        }
+
+        const gate = await usersStore.checkChatAllowed(currentUser.id);
+        if (!gate.allowed) {
+          return sendJson(res, gate.status, {
+            code: gate.code,
+            error: formatLimitErrorMessage(gate, currentUser),
+            quota: gate.quota,
+            pricing: PRICING_PLANS
+          });
+        }
+
+        const body = await readJsonBody(req);
+        const message = typeof body.message === 'string' ? body.message.trim() : '';
+        if (!message) return sendJson(res, 400, { error: 'Message is required.' });
+
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive'
+        });
+
+        const sendEvent = (payload) => {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        };
+
+        try {
+          const response = await streamChatResponse({
+            kb: kbCache,
+            message,
+            preferredLanguage: typeof body.language === 'string' ? body.language : 'auto',
+            history: Array.isArray(body.history) ? body.history : [],
+            env,
+            onDelta: (delta) => sendEvent({ type: 'delta', text: delta })
+          });
+
+          const updatedUser = await usersStore.recordChatUsage(currentUser.id);
+          const thread = await usersStore.appendChatExchange(currentUser.id, body.threadId || null, {
+            userText: message,
+            assistantText: response.reply,
+            meta: {
+              mode: response.mode,
+              languageName: response.nativeName || response.languageName,
+              bcp47: response.bcp47,
+              dir: response.dir,
+              videos: response.videos,
+              sources: response.sources
+            }
+          });
+
+          sendEvent({
+            type: 'done',
+            ...response,
+            threadId: thread.id,
+            threadTitle: thread.title,
+            quota: updatedUser?.quota || null
+          });
+        } catch (err) {
+          sendEvent({ type: 'error', error: err.message || 'Streaming error' });
+        }
+        res.end();
+        return;
+      }
+
+      // Neural Gemini TTS Audio Endpoint (WAV)
+      if (req.method === 'POST' && url.pathname === '/api/tts') {
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) return sendJson(res, 401, { error: 'Sign in required.' });
+        const body = await readJsonBody(req);
+        try {
+          const wav = await synthesizeSpeechWav({ text: body.text, env });
+          res.writeHead(200, {
+            'Content-Type': 'audio/wav',
+            'Content-Length': wav.length,
+            'Cache-Control': 'no-store'
+          });
+          res.end(wav);
+        } catch (err) {
+          return sendJson(res, 502, { error: err.message });
+        }
+        return;
+      }
+
+      // Creator Studio: Title & Hook Analyzer
+      if (req.method === 'POST' && url.pathname === '/api/creator/analyze-titles') {
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) return sendJson(res, 401, { error: 'Sign in required.' });
+        const body = await readJsonBody(req);
+        const result = await generateCreatorTitleAnalysis({
+          kb: kbCache,
+          niche: body.niche,
+          language: body.language || 'en',
+          env
+        });
+        return sendJson(res, 200, result);
+      }
+
+      // Creator Studio: Multi-Language Video Localizer
+      if (req.method === 'POST' && url.pathname === '/api/creator/localize') {
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) return sendJson(res, 401, { error: 'Sign in required.' });
+        const body = await readJsonBody(req);
+        const result = await localizeCreatorContent({
+          title: body.title,
+          description: body.description,
+          targetLanguages: body.targetLanguages,
+          env
+        });
+        return sendJson(res, 200, result);
+      }
+
+      // Interactive Beast Trivia
+      if (req.method === 'POST' && url.pathname === '/api/trivia/next') {
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) return sendJson(res, 401, { error: 'Sign in required.' });
+        const body = await readJsonBody(req);
+        const question = await generateTriviaQuestion({
+          kb: kbCache,
+          language: body.language || 'en',
+          env
+        });
+        return sendJson(res, 200, question);
       }
 
       if (req.method === 'GET') {
@@ -347,9 +576,20 @@ export function createAppServer({
       sendJson(res, 404, { error: 'Route not found' });
     } catch (err) {
       console.error('Server error:', err);
-      sendJson(res, 500, { error: err.message || 'Internal server error' });
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: err.message || 'Internal server error' });
+      } else {
+        res.end();
+      }
     }
   });
+
+  server.on('close', () => {
+    stopScheduler?.();
+    usersStore.close().catch(() => {});
+  });
+
+  return server;
 }
 
 const isMainModule =
@@ -357,7 +597,7 @@ const isMainModule =
 
 if (isMainModule) {
   const port = Number(process.env.PORT || 3000);
-  const server = createAppServer();
+  const server = createAppServer({ enableAutoSync: true });
   server.listen(port, () => {
     console.log(`Mr. Beast Bot running at http://localhost:${port}`);
   });

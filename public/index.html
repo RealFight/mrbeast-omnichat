@@ -2,7 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#eef7ff" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Mr. Beast Bot" />
   <title>Mr. Beast Bot — Multilingual Creator Intelligence</title>
   <link id="app-favicon" rel="icon" type="image/png" href="/assets/logo-beast-cyan.png" />
   <link id="app-apple-icon" rel="apple-touch-icon" href="/assets/logo-beast-cyan.png" />
@@ -10,15 +14,18 @@
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body data-theme="light-sky">
+  <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
+        <button id="mobile-drawer-btn" class="btn btn-subtle mobile-only hidden" type="button" aria-label="Open menu">☰</button>
         <button id="brand-logo-btn" class="brand-logo-btn" type="button" title="Customize Mr. Beast Bot logo">
           <img id="brand-logo-img" src="/assets/logo-beast-cyan.png" alt="Mr. Beast Bot logo" />
         </button>
         <div>
           <h1 id="brand-title">Mr. Beast Bot</h1>
-          <p class="subtitle">17 YouTube Channels + Verified Socials • Universal Language &amp; Voice AI</p>
+          <p class="subtitle">17 YouTube Channels • Creator Studio • Voice AI</p>
         </div>
       </div>
 
@@ -45,15 +52,15 @@
           </select>
         </label>
 
-        <span id="ai-mode-pill" class="pill pill-muted">Checking engine...</span>
+        <span id="ai-mode-pill" class="pill pill-muted">Checking...</span>
         <span id="sync-status-pill" class="pill pill-muted">Not synced</span>
         <span id="quota-pill" class="pill pill-accent hidden">0 / 10 chats</span>
 
-        <button id="nav-home-btn" class="btn btn-subtle hidden" type="button">Homepage</button>
-        <button id="nav-chat-btn" class="btn btn-primary hidden" type="button">Open Chat</button>
+        <button id="nav-home-btn" class="btn btn-subtle hidden" type="button">Home</button>
+        <button id="nav-chat-btn" class="btn btn-primary hidden" type="button">Workspace</button>
         <button id="logout-btn" class="btn btn-subtle hidden" type="button">Sign Out</button>
         <button id="sync-btn" class="btn btn-primary" type="button">
-          <span class="btn-icon">⟳</span> Sync Live Data
+          <span class="btn-icon">⟳</span> <span class="sync-label">Sync</span>
         </button>
       </div>
     </header>
@@ -65,7 +72,7 @@
           <div class="hero-logo-row">
             <img id="hero-logo-img" class="hero-logo-img" src="/assets/logo-beast-cyan.png" alt="Mr. Beast Bot logo" />
             <div class="hero-color-bar">
-              <span class="badge">Attached Logo • Chrome Color Editions</span>
+              <span class="badge">Mobile &amp; PC Ready • Chrome Color Editions</span>
               <div class="color-swatches">
                 <button class="swatch swatch-cyan active" data-logo="/assets/logo-beast-cyan.png" type="button" title="Original Cyan + Pink"></button>
                 <button class="swatch swatch-chrome-blue" data-logo="/assets/logo-beast-chrome-blue.png" type="button" title="Chrome Blue"></button>
@@ -78,9 +85,9 @@
 
           <h2>Meet <span>Mr. Beast Bot</span></h2>
           <p class="hero-lead">
-            Ask anything about Jimmy Donaldson (MrBeast) in <strong>any language</strong> by typing or speaking aloud.
-            Live-synced across all <strong>17 official YouTube channels</strong> (English, Spanish, Portuguese, Hindi, French, Russian &amp; multi-audio tracks),
-            <strong>Instagram</strong>, <strong>X/Twitter</strong>, <strong>Facebook</strong>, <strong>Threads</strong>, <strong>Twitch</strong>, and <strong>Wikipedia/Wikidata</strong>.
+            Ask anything about Jimmy Donaldson (MrBeast) in <strong>any language</strong> by typing or speaking hands-free on Mobile or PC.
+            Includes live sync across <strong>17 YouTube channels</strong>, <strong>Creator Studio</strong> (Viral Title Analyzer &amp; Multi-Language Localizer),
+            <strong>Channel Analytics</strong>, and <strong>Beast Trivia</strong>.
           </p>
 
           <div class="hero-stats">
@@ -98,7 +105,7 @@
             </div>
             <div class="stat-box">
               <strong>$25 / $45</strong>
-              <span>Basic &amp; Pro Upgrades</span>
+              <span>Basic &amp; Pro Tiers</span>
             </div>
           </div>
         </div>
@@ -118,7 +125,7 @@
                 </div>
                 <ul>
                   <li>5 permanent free starter chats</li>
-                  <li>Creator channel tools &amp; sync</li>
+                  <li>Title Analyzer &amp; Localizer Studio</li>
                   <li>Upgrade to Basic ($25) or Pro ($45)</li>
                 </ul>
               </button>
@@ -130,7 +137,7 @@
                 </div>
                 <ul>
                   <li>10 temporary free chats (1-week gap)</li>
-                  <li>All languages + voice speech</li>
+                  <li>All languages + Neural Voice AI</li>
                   <li>Upgrade to Basic ($25) or Pro ($45)</li>
                 </ul>
               </button>
@@ -195,7 +202,7 @@
 
             <div class="signed-in-actions">
               <button id="enter-workspace-btn" class="btn btn-primary btn-full" type="button">
-                Enter Mr. Beast Bot Chat →
+                Enter Mr. Beast Bot Workspace →
               </button>
               <button id="home-upgrade-btn" class="btn btn-full" type="button">
                 Upgrade Plan (Basic $25/mo • Pro $45/mo)
@@ -208,9 +215,22 @@
       </div>
     </section>
 
-    <!-- MAIN CHATBOT WORKSPACE -->
+    <!-- WORKSPACE VIEW (Mobile + PC Responsive) -->
     <main id="workspace-view" class="workspace hidden">
-      <aside class="sidebar">
+      <aside id="sidebar-drawer" class="sidebar">
+        <div class="drawer-mobile-header mobile-only">
+          <strong>Explore &amp; History</strong>
+          <button id="drawer-close-btn" class="btn-close" type="button">✕</button>
+        </div>
+
+        <section class="panel history-panel">
+          <div class="panel-header">
+            <h2>Saved Chats</h2>
+            <button id="new-chat-btn" class="btn btn-subtle" type="button">+ New Chat</button>
+          </div>
+          <div id="threads-list" class="threads-list"></div>
+        </section>
+
         <section class="panel">
           <div class="panel-header">
             <h2>Verified Platforms</h2>
@@ -233,59 +253,150 @@
         </section>
       </aside>
 
-      <section class="chat-area">
-        <div class="chat-controls">
-          <div class="control-group">
-            <label for="language-select">Chat &amp; Voice Language</label>
-            <select id="language-select"></select>
-          </div>
-
-          <div class="control-group inline-controls">
-            <label class="toggle-label">
-              <input id="tts-toggle" type="checkbox" checked />
-              <span>Auto-Speak Replies (TTS)</span>
-            </label>
-            <span id="detected-lang-pill" class="pill pill-accent">Detected: Auto</span>
-            <button id="workspace-upgrade-btn" class="btn btn-subtle" type="button">⚡ Upgrade ($25 / $45)</button>
-          </div>
+      <section class="main-stage">
+        <div class="workspace-nav" role="tablist">
+          <button class="stage-tab active" data-stage="chat" type="button">💬 Multilingual Chat</button>
+          <button class="stage-tab" data-stage="studio" type="button">🎬 Creator Studio</button>
+          <button class="stage-tab" data-stage="analytics" type="button">📊 Analytics</button>
+          <button class="stage-tab" data-stage="trivia" type="button">🎯 Beast Trivia</button>
+          <button id="workspace-upgrade-btn" class="btn btn-subtle upgrade-cta" type="button">⚡ Upgrade ($25 / $45)</button>
         </div>
 
-        <div class="quick-prompts" id="quick-prompts">
-          <button class="chip" data-lang="en" data-prompt="List all verified MrBeast social media accounts and YouTube language channels." type="button">🇺🇸 All Accounts &amp; Channels</button>
-          <button class="chip" data-lang="hi" data-prompt="MrBeast के सभी YouTube चैनल, Instagram और सबसे नए वीडियो के बारे में बताओ।" type="button">🇮🇳 हिन्दी में पूछें</button>
-          <button class="chip" data-lang="es" data-prompt="¿Cuáles son todos los canales de YouTube en español y redes sociales oficiales de MrBeast?" type="button">🇪🇸 Preguntar en Español</button>
-          <button class="chip" data-lang="pt" data-prompt="Quais são os canais do MrBeast no Brasil e suas redes sociais verificadas?" type="button">🇧🇷 Perguntar em Português</button>
-          <button class="chip" data-lang="ar" data-prompt="ما هي جميع قنوات MrBeast وحساباته الموثقة على يوتيوب وإنستغرام وتويتر؟" type="button">🇸🇦 اسأل بالعربية</button>
-          <button class="chip" data-lang="fr" data-prompt="Quelles sont toutes les chaînes YouTube et comptes officiels de MrBeast ?" type="button">🇫🇷 Demander en Français</button>
-          <button class="chip" data-lang="ja" data-prompt="MrBeastの公式YouTubeチャンネルとSNSアカウントをすべて教えてください。" type="button">🇯🇵 日本語で質問</button>
-        </div>
-
-        <div id="chat-messages" class="chat-messages" aria-live="polite">
-          <div class="message bot">
-            <div class="message-meta">
-              <span class="sender">Mr. Beast Bot</span>
-              <span class="lang-tag">Universal Multilingual</span>
+        <!-- TAB 1: CHAT PANEL -->
+        <div id="stage-chat" class="chat-area stage-panel">
+          <div class="chat-controls">
+            <div class="control-group">
+              <label for="language-select">Language</label>
+              <select id="language-select"></select>
             </div>
-            <div class="message-body">
-              <p>Welcome to <strong>Mr. Beast Bot</strong>! I collect verified data on <strong>MrBeast (Jimmy Donaldson)</strong> across all <strong>17 official YouTube channels</strong> (including Spanish, Portuguese, Hindi, French, and Russian channels + multi-language audio tracks), <strong>Instagram</strong>, <strong>X/Twitter</strong>, <strong>Facebook</strong>, <strong>Threads</strong>, <strong>Twitch</strong>, and <strong>Wikipedia/Wikidata</strong>.</p>
-              <p>Type or click the <strong>Microphone</strong> to speak in <em>any</em> language — I will automatically detect your language, reply in that exact language, and speak back in the same language.</p>
+
+            <div class="control-group inline-controls">
+              <label class="toggle-label" title="Speak replies automatically">
+                <input id="tts-toggle" type="checkbox" checked />
+                <span>Auto-Speak</span>
+              </label>
+              <label class="toggle-label" title="Use Gemini Neural Cloud Audio (best for Mobile & Regional languages)">
+                <input id="neural-tts-toggle" type="checkbox" checked />
+                <span>Neural Voice</span>
+              </label>
+              <label class="toggle-label" title="Automatically restart mic after reply">
+                <input id="handsfree-toggle" type="checkbox" />
+                <span>Hands-Free Loop</span>
+              </label>
+              <span id="detected-lang-pill" class="pill pill-accent">Auto</span>
             </div>
           </div>
+
+          <div class="quick-prompts" id="quick-prompts">
+            <button class="chip" data-lang="en" data-prompt="Show all verified MrBeast social accounts and latest videos." type="button">🇺🇸 Latest Videos &amp; Socials</button>
+            <button class="chip" data-lang="hi" data-prompt="MrBeast के सभी YouTube चैनल और सबसे नए वीडियो दिखाओ।" type="button">🇮🇳 हिन्दी में पूछें</button>
+            <button class="chip" data-lang="es" data-prompt="¿Cuáles son los canales en español y últimos videos de MrBeast?" type="button">🇪🇸 Español</button>
+            <button class="chip" data-lang="pt" data-prompt="Quais são os canais do MrBeast no Brasil e últimos vídeos?" type="button">🇧🇷 Português</button>
+            <button class="chip" data-lang="ar" data-prompt="ما هي جميع قنوات MrBeast وأحدث الفيديوهات؟" type="button">🇸🇦 العربية</button>
+            <button class="chip" data-lang="fr" data-prompt="Quelles sont les chaînes YouTube et dernières vidéos de MrBeast ?" type="button">🇫🇷 Français</button>
+            <button class="chip" data-lang="ja" data-prompt="MrBeastの公式チャンネルと最新動画を教えてください。" type="button">🇯🇵 日本語</button>
+          </div>
+
+          <div id="chat-messages" class="chat-messages" aria-live="polite">
+            <div class="message bot">
+              <div class="message-meta">
+                <span class="sender">Mr. Beast Bot</span>
+                <span class="lang-tag">Streaming + Neural Voice</span>
+              </div>
+              <div class="message-body">
+                <p>Welcome to <strong>Mr. Beast Bot</strong>! Ask anything in <strong>any language</strong> by typing or tapping <strong>🎤 Speak</strong> (enable <strong>Hands-Free Loop</strong> for continuous voice chat on Mobile or PC).</p>
+              </div>
+            </div>
+          </div>
+
+          <form id="chat-form" class="chat-composer">
+            <button id="mic-btn" class="btn btn-mic" type="button" title="Speak in your language">
+              🎤 <span id="mic-label">Speak</span>
+            </button>
+            <input
+              id="chat-input"
+              type="text"
+              placeholder="Ask in English, हिन्दी, Español, العربية, Français..."
+              autocomplete="off"
+              required
+            />
+            <button id="send-btn" class="btn btn-primary" type="submit">Send</button>
+          </form>
         </div>
 
-        <form id="chat-form" class="chat-composer">
-          <button id="mic-btn" class="btn btn-mic" type="button" title="Speak in your language">
-            🎤 <span id="mic-label">Speak</span>
-          </button>
-          <input
-            id="chat-input"
-            type="text"
-            placeholder="Ask anything about MrBeast in any language (English, हिन्दी, Español, العربية, Français, 日本語...)"
-            autocomplete="off"
-            required
-          />
-          <button id="send-btn" class="btn btn-primary" type="submit">Send</button>
-        </form>
+        <!-- TAB 2: CREATOR STUDIO -->
+        <div id="stage-studio" class="stage-panel studio-view hidden">
+          <div class="studio-grid">
+            <section class="studio-card">
+              <h3>🎬 Viral Title &amp; Hook Analyzer</h3>
+              <p class="item-sub">Analyzes MrBeast's synced video titles across all core channels and generates high-CTR titles + 10-second opening hooks for your niche.</p>
+              <form id="analyzer-form" class="auth-form">
+                <div class="form-field">
+                  <label for="analyzer-niche">Your Video Niche / Idea</label>
+                  <input id="analyzer-niche" type="text" placeholder="e.g., Surviving 24 hours in an abandoned mall" required />
+                </div>
+                <button id="analyzer-btn" class="btn btn-primary" type="submit">Analyze &amp; Generate Titles</button>
+              </form>
+              <div id="analyzer-output" class="studio-output hidden"></div>
+            </section>
+
+            <section class="studio-card">
+              <h3>🌍 Multi-Language Video Localizer</h3>
+              <p class="item-sub">Adapt your video title and description for MrBeast's international YouTube markets.</p>
+              <form id="localizer-form" class="auth-form">
+                <div class="form-field">
+                  <label for="localizer-title">Original Video Title</label>
+                  <input id="localizer-title" type="text" placeholder="e.g., $1 vs $100,000 Hotel Room!" required />
+                </div>
+                <div class="form-field">
+                  <label for="localizer-desc">Short Description (optional)</label>
+                  <input id="localizer-desc" type="text" placeholder="We tested the cheapest and most expensive rooms..." />
+                </div>
+                <div class="lang-checkboxes">
+                  <label><input type="checkbox" value="es" checked /> Español</label>
+                  <label><input type="checkbox" value="pt" checked /> Português</label>
+                  <label><input type="checkbox" value="hi" checked /> हिन्दी</label>
+                  <label><input type="checkbox" value="fr" checked /> Français</label>
+                  <label><input type="checkbox" value="ar" checked /> العربية</label>
+                  <label><input type="checkbox" value="ru" /> Русский</label>
+                  <label><input type="checkbox" value="ja" /> 日本語</label>
+                  <label><input type="checkbox" value="ko" /> 한국어</label>
+                </div>
+                <button id="localizer-btn" class="btn btn-primary" type="submit">Localize Into Selected Languages</button>
+              </form>
+              <div id="localizer-output" class="studio-output hidden"></div>
+            </section>
+          </div>
+        </div>
+
+        <!-- TAB 3: CHANNEL ANALYTICS -->
+        <div id="stage-analytics" class="stage-panel analytics-view hidden">
+          <div id="analytics-summary" class="analytics-summary"></div>
+          <div class="analytics-charts-grid">
+            <section class="studio-card">
+              <h3>Top Channels by Subscribers</h3>
+              <div id="subs-chart" class="bar-chart"></div>
+            </section>
+            <section class="studio-card">
+              <h3>Channels by Language Network</h3>
+              <div id="langs-chart" class="bar-chart"></div>
+            </section>
+          </div>
+        </div>
+
+        <!-- TAB 4: BEAST TRIVIA -->
+        <div id="stage-trivia" class="stage-panel trivia-view hidden">
+          <section class="studio-card trivia-card">
+            <div class="panel-header">
+              <h3>🎯 Multilingual Beast Trivia</h3>
+              <span id="trivia-score-pill" class="pill pill-accent">Score: 0 • Streak: 0</span>
+            </div>
+            <p class="item-sub">Questions are generated from live synced MrBeast channels, videos, and ventures in your selected chat language.</p>
+            <div id="trivia-box" class="trivia-box">
+              <button id="trivia-start-btn" class="btn btn-primary" type="button">Start Trivia Challenge</button>
+            </div>
+          </section>
+        </div>
       </section>
     </main>
   </div>
@@ -362,7 +473,7 @@
       <div class="modal-body">
         <p id="billing-modal-desc" class="billing-desc"></p>
 
-        <div class="billing-options billing-options-3">
+        <div class="billing-options">
           <div class="billing-plan-card current-tier">
             <div>
               <div class="role-top">
@@ -387,7 +498,7 @@
               <ul class="plan-bullets">
                 <li><strong>100 chats per day</strong></li>
                 <li>Full 17 YouTube channels + Socials</li>
-                <li>All languages + TTS voice</li>
+                <li>All languages + Neural Voice</li>
               </ul>
             </div>
             <button id="pay-basic-btn" class="btn btn-primary btn-full" type="button">
@@ -404,7 +515,7 @@
               <ul class="plan-bullets">
                 <li><strong>Unlimited chats</strong> (no cap)</li>
                 <li>Priority Gemini 3.5 Flash AI</li>
-                <li>Full Creator Intelligence &amp; Sync</li>
+                <li>Creator Studio &amp; Analytics</li>
               </ul>
             </div>
             <button id="pay-pro-btn" class="btn btn-pro btn-full" type="button">
@@ -413,6 +524,7 @@
           </div>
         </div>
 
+        <button id="manage-portal-btn" class="btn hidden" type="button">Manage Subscription in Stripe Portal</button>
         <p id="billing-mode-note" class="item-sub"></p>
       </div>
     </div>

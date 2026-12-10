@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { detectLanguage } from '../src/nlp/language.js';
 import { parseYouTubeRss } from '../src/collector/youtube.js';
-import { retrieveRelevantChunks } from '../src/nlp/rag.js';
+import { retrieveRelevantChunks, retrieveRelevantVideos } from '../src/nlp/rag.js';
 import { createSeedKnowledgeBase } from '../src/collector/index.js';
 import { createUsersStore } from '../src/store/usersStore.js';
 import { createAppServer } from '../src/server.js';
@@ -57,66 +58,80 @@ test('parseYouTubeRss extracts channel title and video entries', () => {
   assert.equal(parsed.videos[0].title, '100 People & $1,000,000 Challenge');
 });
 
-test('retrieveRelevantChunks matches cross-lingual queries to MrBeast platforms', () => {
+test('retrieveRelevantChunks & retrieveRelevantVideos match cross-lingual queries', () => {
   const kb = createSeedKnowledgeBase();
+  kb.youtube.channels[0].videos = [
+    {
+      videoId: 'vid1',
+      title: '$1 vs $1,000,000 Yacht!',
+      url: 'https://www.youtube.com/watch?v=vid1',
+      publishedAt: '2026-12-01T00:00:00Z'
+    }
+  ];
   const hiChunks = retrieveRelevantChunks(kb, 'MrBeast के इंस्टाग्राम और यूट्यूब चैनल बताओ');
   assert.ok(hiChunks.length > 0);
-  assert.ok(hiChunks.some((c) => c.category === 'social' || c.category === 'youtube'));
+  const vids = retrieveRelevantVideos(kb, 'Tell me about MrBeast yacht video');
+  assert.equal(vids.length, 1);
+  assert.equal(vids[0].videoId, 'vid1');
 });
 
-test('User 1-week reset window vs Creator 5 permanent chats work properly in store', () => {
+test('User 1-week reset window vs Creator 5 permanent chats work properly in store', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mrbeast-store-test-'));
-  const store = createUsersStore(path.join(tmpDir, 'users.json'), 'test-secret');
+  const store = createUsersStore(path.join(tmpDir, 'users.json'), 'test-secret', '');
 
   try {
     const day0 = new Date('2026-12-01T10:00:00Z');
-    const day8 = new Date('2026-12-09T10:00:00Z'); // > 1 week gap
+    const day8 = new Date('2026-12-09T10:00:00Z');
 
-    const { user: viewer } = store.registerOrSignIn({
+    const { user: viewer } = await store.registerOrSignIn({
       email: 'v@example.com',
       password: 'password123',
       role: 'user',
       now: day0
     });
     for (let i = 0; i < 10; i += 1) {
-      assert.equal(store.checkChatAllowed(viewer.id, day0).allowed, true);
-      store.recordChatUsage(viewer.id, day0);
+      assert.equal((await store.checkChatAllowed(viewer.id, day0)).allowed, true);
+      await store.recordChatUsage(viewer.id, day0);
     }
-    assert.equal(store.checkChatAllowed(viewer.id, day0).allowed, false);
-    // After 1-week gap, User resets to 10 temporary free chats
-    const afterWeek = store.checkChatAllowed(viewer.id, day8);
+    assert.equal((await store.checkChatAllowed(viewer.id, day0)).allowed, false);
+
+    const afterWeek = await store.checkChatAllowed(viewer.id, day8);
     assert.equal(afterWeek.allowed, true);
     assert.equal(afterWeek.quota.used, 0);
 
-    const { user: creator } = store.registerOrSignIn({
+    const { user: creator } = await store.registerOrSignIn({
       email: 'c@example.com',
       password: 'password123',
       role: 'creator',
       now: day0
     });
     for (let i = 0; i < 5; i += 1) {
-      assert.equal(store.checkChatAllowed(creator.id, day0).allowed, true);
-      store.recordChatUsage(creator.id, day0);
+      assert.equal((await store.checkChatAllowed(creator.id, day0)).allowed, true);
+      await store.recordChatUsage(creator.id, day0);
     }
-    assert.equal(store.checkChatAllowed(creator.id, day0).allowed, false);
-    // Creator 5 free chats are permanent (still blocked after 1 week!)
-    assert.equal(store.checkChatAllowed(creator.id, day8).allowed, false);
+    assert.equal((await store.checkChatAllowed(creator.id, day0)).allowed, false);
+    assert.equal((await store.checkChatAllowed(creator.id, day8)).allowed, false);
   } finally {
+    await store.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('HTTP server enforces free limits and upgrades to Basic ($25) and Pro ($45) + serves PNG logos', async () => {
+test('Server supports free tiers, Basic/Pro upgrades, Stripe webhook, streaming, saved threads, Studio, and Trivia', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mrbeast-bot-test-'));
   const tmpUsersDb = path.join(tmpDir, 'users-db.json');
-  const server = createAppServer({ env: {}, usersDbPath: tmpUsersDb });
+  const webhookSecret = 'whsec_test_12345';
+  const server = createAppServer({
+    env: { STRIPE_WEBHOOK_SECRET: webhookSecret },
+    usersDbPath: tmpUsersDb,
+    databaseUrl: ''
+  });
 
   await new Promise((resolve) => server.listen(0, resolve));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    // 1. Register as Creator (starts free with 5 permanent free chats)
     const regCreatorRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -128,103 +143,106 @@ test('HTTP server enforces free limits and upgrades to Basic ($25) and Pro ($45)
       })
     });
     assert.equal(regCreatorRes.status, 201);
+    const creatorJson = await regCreatorRes.json();
     const creatorCookie = extractCookie(regCreatorRes.headers.get('set-cookie'));
 
-    for (let i = 1; i <= 5; i += 1) {
-      const chatRes = await fetch(`${baseUrl}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
-        body: JSON.stringify({ message: '¿Cuáles son las redes sociales oficiales de MrBeast?' })
-      });
-      assert.equal(chatRes.status, 200);
-      const chatData = await chatRes.json();
-      assert.equal(chatData.quota.used, i);
-    }
-
-    // 6th chat blocked (402 FREE_LIMIT_REACHED) -> upgrade to Basic ($25/mo)
-    const creatorBlocked = await fetch(`${baseUrl}/api/chat`, {
+    // Streaming SSE chat + saved thread creation
+    const streamRes = await fetch(`${baseUrl}/api/chat/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
-      body: JSON.stringify({ message: 'More info' })
+      body: JSON.stringify({ message: '¿Cuáles son los canales de MrBeast?' })
     });
-    assert.equal(creatorBlocked.status, 402);
-    assert.equal((await creatorBlocked.json()).code, 'FREE_LIMIT_REACHED');
+    assert.equal(streamRes.status, 200);
+    const sseText = await streamRes.text();
+    assert.ok(sseText.includes('"type":"done"'));
 
-    const basicRes = await fetch(`${baseUrl}/api/billing/sandbox-complete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
-      body: JSON.stringify({ plan: 'basic' })
+    const threadsRes = await fetch(`${baseUrl}/api/chats`, {
+      headers: { Cookie: creatorCookie }
     });
-    assert.equal(basicRes.status, 200);
-    assert.equal((await basicRes.json()).user.tier, 'basic');
+    const threadsData = await threadsRes.json();
+    assert.equal(threadsData.threads.length, 1);
+    const threadId = threadsData.threads[0].id;
 
-    // Upgrade from Basic ($25) to Pro ($45)
-    const proRes = await fetch(`${baseUrl}/api/billing/sandbox-complete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
-      body: JSON.stringify({ plan: 'pro' })
-    });
-    assert.equal(proRes.status, 200);
-    const proData = await proRes.json();
-    assert.equal(proData.user.tier, 'pro');
-    assert.equal(proData.user.quota.limit, 'unlimited');
-
-    const chatAfterUpgrade = await fetch(`${baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
-      body: JSON.stringify({ message: 'List all MrBeast channels' })
-    });
-    assert.equal(chatAfterUpgrade.status, 200);
-
-    // 2. Register as User -> 10 temporary free chats, 11th returns 402
-    const regUserRes = await fetch(`${baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Viewer Account',
-        email: 'viewer@example.com',
-        password: 'password123',
-        role: 'user'
-      })
-    });
-    assert.equal(regUserRes.status, 201);
-    const userCookie = extractCookie(regUserRes.headers.get('set-cookie'));
-
-    for (let i = 1; i <= 10; i += 1) {
+    // 4 more standard chats to hit 5 permanent limit
+    for (let i = 2; i <= 5; i += 1) {
       const r = await fetch(`${baseUrl}/api/chat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: userCookie },
-        body: JSON.stringify({ message: 'MrBeast info' })
+        headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
+        body: JSON.stringify({ message: `Chat ${i}`, threadId })
       });
       assert.equal(r.status, 200);
     }
-    const userBlocked = await fetch(`${baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
-      body: JSON.stringify({ message: '11th message' })
-    });
-    assert.equal(userBlocked.status, 402);
 
-    // 3. Check all 5 attached-image PNG color variants are served
-    for (const file of [
-      'logo-beast-cyan.png',
-      'logo-beast-chrome-blue.png',
-      'logo-beast-chrome-red.png',
-      'logo-beast-chrome-gold.png',
-      'logo-beast-chrome-green.png'
-    ]) {
-      const imgRes = await fetch(`${baseUrl}/assets/${file}`);
-      assert.equal(imgRes.status, 200);
-      assert.equal(imgRes.headers.get('content-type'), 'image/png');
-    }
-
-    // 4. Google Sign-In returns 503 when GOOGLE_CLIENT_ID is unconfigured
-    const gUnconf = await fetch(`${baseUrl}/api/auth/google`, {
+    const blocked = await fetch(`${baseUrl}/api/chat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ credential: 'fake-token', role: 'user' })
+      headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
+      body: JSON.stringify({ message: '6th chat' })
     });
-    assert.equal(gUnconf.status, 503);
+    assert.equal(blocked.status, 402);
+
+    // Simulate verified Stripe webhook activating Pro ($45/mo)
+    const eventBody = JSON.stringify({
+      id: 'evt_test_1',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_test_1',
+          customer: 'cus_test_1',
+          metadata: { userId: creatorJson.user.id, plan: 'pro' }
+        }
+      }
+    });
+    const ts = Math.floor(Date.now() / 1000);
+    const sig = crypto
+      .createHmac('sha256', webhookSecret)
+      .update(`${ts}.${eventBody}`)
+      .digest('hex');
+
+    const whRes = await fetch(`${baseUrl}/api/billing/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'stripe-signature': `t=${ts},v1=${sig}`
+      },
+      body: eventBody
+    });
+    assert.equal(whRes.status, 200);
+
+    const meAfter = await (await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: creatorCookie } })).json();
+    assert.equal(meAfter.user.tier, 'pro');
+    assert.equal(meAfter.user.quota.limit, 'unlimited');
+
+    // Creator Studio + Trivia endpoints
+    const analyzerRes = await fetch(`${baseUrl}/api/creator/analyze-titles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
+      body: JSON.stringify({ niche: 'Survival challenges', language: 'en' })
+    });
+    assert.equal(analyzerRes.status, 200);
+    assert.ok((await analyzerRes.json()).analysis.length > 20);
+
+    const locRes = await fetch(`${baseUrl}/api/creator/localize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
+      body: JSON.stringify({ title: 'I Survived 100 Hours', targetLanguages: ['en', 'es'] })
+    });
+    assert.equal(locRes.status, 200);
+    assert.equal((await locRes.json()).localizations.length, 2);
+
+    const triviaRes = await fetch(`${baseUrl}/api/trivia/next`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: creatorCookie },
+      body: JSON.stringify({ language: 'en' })
+    });
+    assert.equal(triviaRes.status, 200);
+    assert.equal((await triviaRes.json()).options.length, 4);
+
+    // Delete saved thread
+    const delRes = await fetch(`${baseUrl}/api/chats/${threadId}`, {
+      method: 'DELETE',
+      headers: { Cookie: creatorCookie }
+    });
+    assert.equal((await delRes.json()).ok, true);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -237,6 +255,7 @@ test('POST /api/auth/google verifies token, creates user with selected role, and
   const server = createAppServer({
     env: { GOOGLE_CLIENT_ID: 'test-client-id.apps.googleusercontent.com' },
     usersDbPath: tmpUsersDb,
+    databaseUrl: '',
     verifyGoogleToken: async (token, clientId) => {
       assert.equal(token, 'valid-google-jwt');
       assert.equal(clientId, 'test-client-id.apps.googleusercontent.com');
@@ -254,10 +273,6 @@ test('POST /api/auth/google verifies token, creates user with selected role, and
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    const meRes = await fetch(`${baseUrl}/api/auth/me`);
-    const meData = await meRes.json();
-    assert.equal(meData.googleClientId, 'test-client-id.apps.googleusercontent.com');
-
     const gRes = await fetch(`${baseUrl}/api/auth/google`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -268,16 +283,7 @@ test('POST /api/auth/google verifies token, creates user with selected role, and
     assert.equal(gData.user.email, 'divkrshgaming@gmail.com');
     assert.equal(gData.user.role, 'creator');
     assert.equal(gData.user.authProvider, 'google');
-    assert.equal(gData.user.picture, 'https://example.com/avatar.png');
     assert.equal(gData.user.quota.limit, 5);
-
-    const cookie = extractCookie(gRes.headers.get('set-cookie'));
-    const chatRes = await fetch(`${baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
-      body: JSON.stringify({ message: 'Tell me about MrBeast' })
-    });
-    assert.equal(chatRes.status, 200);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });

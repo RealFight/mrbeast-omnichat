@@ -1,8 +1,9 @@
+import crypto from 'node:crypto';
 import { PRICING_PLANS } from '../store/usersStore.js';
 
 /**
- * Payment adapter supporting live Stripe Checkout when STRIPE_SECRET_KEY is configured,
- * or clearly labeled Sandbox Test Checkout when Stripe keys are not yet configured.
+ * Payment adapter supporting live Stripe Checkout, Webhook Verification, and Customer Portal
+ * when STRIPE_SECRET_KEY is configured, or Sandbox Test Checkout otherwise.
  */
 export async function createCheckout({ user, plan, origin, env = process.env }) {
   const cleanPlan = plan === 'pro' ? 'pro' : 'basic';
@@ -90,6 +91,66 @@ export async function verifyStripeCheckoutSession(sessionId, env = process.env) 
   return {
     userId: session.metadata?.userId || null,
     plan: session.metadata?.plan === 'pro' ? 'pro' : 'basic',
+    stripeCustomerId: typeof session.customer === 'string' ? session.customer : null,
     reference: session.id
   };
+}
+
+export async function createStripePortalSession({ customerId, returnUrl, env = process.env }) {
+  const stripeKey = env.STRIPE_SECRET_KEY;
+  if (!stripeKey || !customerId) {
+    throw new Error('Stripe billing portal requires an active Stripe subscription.');
+  }
+  const params = new URLSearchParams();
+  params.set('customer', customerId);
+  params.set('return_url', returnUrl);
+
+  const res = await fetch('https://api.stripe.com/v1/billing_portal/sessions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${stripeKey}`,
+      'Content-Type': 'application/x-www-form-urlencoded'
+    },
+    body: params.toString(),
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!res.ok) {
+    throw new Error(`Stripe Portal HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  return data.url;
+}
+
+/**
+ * Verifies a Stripe Webhook signature (`stripe-signature` header) using HMAC-SHA256.
+ */
+export function verifyStripeWebhookEvent(rawBody, sigHeader, webhookSecret, toleranceSec = 300) {
+  if (!webhookSecret) throw new Error('STRIPE_WEBHOOK_SECRET is not configured.');
+  if (!sigHeader) throw new Error('Missing stripe-signature header.');
+
+  const parts = Object.fromEntries(
+    String(sigHeader)
+      .split(',')
+      .map((item) => item.split('=').map((s) => s.trim()))
+      .filter((pair) => pair.length === 2)
+  );
+  const timestamp = Number(parts.t);
+  const signature = parts.v1;
+  if (!timestamp || !signature) throw new Error('Malformed stripe-signature header.');
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (Math.abs(nowSec - timestamp) > toleranceSec) {
+    throw new Error('Stripe webhook timestamp outside tolerance.');
+  }
+
+  const signedPayload = `${timestamp}.${rawBody}`;
+  const expected = crypto.createHmac('sha256', webhookSecret).update(signedPayload).digest('hex');
+
+  const sigBuf = Buffer.from(signature, 'hex');
+  const expBuf = Buffer.from(expected, 'hex');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    throw new Error('Invalid Stripe webhook signature.');
+  }
+
+  return JSON.parse(rawBody);
 }

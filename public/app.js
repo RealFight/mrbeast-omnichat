@@ -7,14 +7,20 @@ const state = {
   languages: [],
   channelFilter: 'all',
   history: [],
+  currentThreadId: null,
+  threads: [],
   recognition: null,
   isRecording: false,
+  currentAudio: null,
   user: null,
   paymentMode: 'sandbox',
   googleClientId: null,
   pricing: null,
   selectedRole: 'user',
-  authMode: 'register'
+  authMode: 'register',
+  triviaScore: 0,
+  triviaStreak: 0,
+  currentTrivia: null
 };
 
 const el = {
@@ -36,6 +42,12 @@ const el = {
   brandNameInput: document.getElementById('brand-name-input'),
   logoUploadInput: document.getElementById('logo-upload-input'),
   logoResetBtn: document.getElementById('logo-reset-btn'),
+
+  // Mobile Drawer
+  mobileDrawerBtn: document.getElementById('mobile-drawer-btn'),
+  sidebarDrawer: document.getElementById('sidebar-drawer'),
+  drawerBackdrop: document.getElementById('drawer-backdrop'),
+  drawerCloseBtn: document.getElementById('drawer-close-btn'),
 
   // Homepage & Auth
   homeView: document.getElementById('home-view'),
@@ -77,14 +89,19 @@ const el = {
   freeTierStatus: document.getElementById('free-tier-status'),
   payBasicBtn: document.getElementById('pay-basic-btn'),
   payProBtn: document.getElementById('pay-pro-btn'),
+  managePortalBtn: document.getElementById('manage-portal-btn'),
   billingModeNote: document.getElementById('billing-mode-note'),
 
-  // Workspace
+  // Workspace, Sidebar & Chat
+  threadsList: document.getElementById('threads-list'),
+  newChatBtn: document.getElementById('new-chat-btn'),
   platformsList: document.getElementById('platforms-list'),
   channelsList: document.getElementById('channels-list'),
   channelsCount: document.getElementById('channels-count'),
   languageSelect: document.getElementById('language-select'),
   ttsToggle: document.getElementById('tts-toggle'),
+  neuralTtsToggle: document.getElementById('neural-tts-toggle'),
+  handsfreeToggle: document.getElementById('handsfree-toggle'),
   detectedLangPill: document.getElementById('detected-lang-pill'),
   chatMessages: document.getElementById('chat-messages'),
   chatForm: document.getElementById('chat-form'),
@@ -95,11 +112,28 @@ const el = {
   modal: document.getElementById('channel-modal'),
   modalTitle: document.getElementById('modal-title'),
   modalBody: document.getElementById('modal-body'),
-  modalClose: document.getElementById('modal-close')
+  modalClose: document.getElementById('modal-close'),
+
+  // Studio, Analytics & Trivia
+  analyzerForm: document.getElementById('analyzer-form'),
+  analyzerNiche: document.getElementById('analyzer-niche'),
+  analyzerBtn: document.getElementById('analyzer-btn'),
+  analyzerOutput: document.getElementById('analyzer-output'),
+  localizerForm: document.getElementById('localizer-form'),
+  localizerTitle: document.getElementById('localizer-title'),
+  localizerDesc: document.getElementById('localizer-desc'),
+  localizerBtn: document.getElementById('localizer-btn'),
+  localizerOutput: document.getElementById('localizer-output'),
+  analyticsSummary: document.getElementById('analytics-summary'),
+  subsChart: document.getElementById('subs-chart'),
+  langsChart: document.getElementById('langs-chart'),
+  triviaScorePill: document.getElementById('trivia-score-pill'),
+  triviaBox: document.getElementById('trivia-box'),
+  triviaStartBtn: document.getElementById('trivia-start-btn')
 };
 
 function escapeHtml(str = '') {
-  return str
+  return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -109,6 +143,7 @@ function escapeHtml(str = '') {
 function formatMessageHtml(text = '') {
   const escaped = escapeHtml(text);
   const linked = escaped
+    .replace(/^### (.+)$/gm, '<strong>$1</strong>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/_([^_]+)_/g, '<em>$1</em>')
     .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
@@ -119,9 +154,46 @@ function formatMessageHtml(text = '') {
     .join('');
 }
 
-function speakText(text, bcp47 = 'en-US') {
-  if (!('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
+function stopCurrentAudio() {
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  if (state.currentAudio) {
+    state.currentAudio.pause();
+    state.currentAudio = null;
+  }
+}
+
+async function speakText(text, bcp47 = 'en-US', onDone = null) {
+  stopCurrentAudio();
+
+  if (el.neuralTtsToggle?.checked) {
+    try {
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        state.currentAudio = audio;
+        audio.onended = () => {
+          URL.revokeObjectURL(url);
+          state.currentAudio = null;
+          onDone?.();
+        };
+        await audio.play();
+        return;
+      }
+    } catch {
+      // Fall back to browser speechSynthesis
+    }
+  }
+
+  if (!('speechSynthesis' in window)) {
+    onDone?.();
+    return;
+  }
   const clean = text.replace(/\*\*|_/g, '').replace(/https?:\/\/\S+/g, '');
   const utterance = new SpeechSynthesisUtterance(clean);
   utterance.lang = bcp47;
@@ -133,10 +205,11 @@ function speakText(text, bcp47 = 'en-US') {
     voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
   if (matchedVoice) utterance.voice = matchedVoice;
 
+  utterance.onend = () => onDone?.();
   window.speechSynthesis.speak(utterance);
 }
 
-function appendMessage({ role, text, languageName = '', bcp47 = 'en-US', dir = 'ltr', sources = [], mode = '' }) {
+function createMessageElement({ role, text, languageName = '', bcp47 = 'en-US', dir = 'ltr', videos = [], sources = [], mode = '' }) {
   const wrapper = document.createElement('div');
   wrapper.className = `message ${role}`;
   if (dir === 'rtl') wrapper.setAttribute('dir', 'rtl');
@@ -157,31 +230,68 @@ function appendMessage({ role, text, languageName = '', bcp47 = 'en-US', dir = '
   wrapper.appendChild(body);
 
   if (role === 'bot') {
-    const footer = document.createElement('div');
-    footer.className = 'message-footer';
-
-    for (const src of sources.slice(0, 4)) {
-      const a = document.createElement('a');
-      a.className = 'source-link';
-      a.href = src.url;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.textContent = src.title;
-      footer.appendChild(a);
-    }
-
-    const speakBtn = document.createElement('button');
-    speakBtn.type = 'button';
-    speakBtn.className = 'speak-btn';
-    speakBtn.textContent = '🔊 Speak';
-    speakBtn.addEventListener('click', () => speakText(text, bcp47));
-    footer.appendChild(speakBtn);
-
-    wrapper.appendChild(footer);
+    const extras = document.createElement('div');
+    extras.className = 'message-extras';
+    wrapper.appendChild(extras);
+    populateBotExtras(extras, { text, bcp47, videos, sources });
   }
 
-  el.chatMessages.appendChild(wrapper);
+  return { wrapper, body, meta, extras: wrapper.querySelector('.message-extras') };
+}
+
+function populateBotExtras(container, { text, bcp47 = 'en-US', videos = [], sources = [] }) {
+  if (!container) return;
+  container.innerHTML = '';
+
+  if (Array.isArray(videos) && videos.length > 0) {
+    const grid = document.createElement('div');
+    grid.className = 'video-cards-grid';
+    for (const v of videos.slice(0, 3)) {
+      const card = document.createElement('a');
+      card.className = 'video-card';
+      card.href = v.url;
+      card.target = '_blank';
+      card.rel = 'noopener noreferrer';
+      card.innerHTML = `
+        <img src="${escapeHtml(v.thumbnail)}" alt="${escapeHtml(v.title)}" loading="lazy" />
+        <div class="video-card-info">
+          <div class="video-card-title">${escapeHtml(v.title)}</div>
+          <div class="video-card-meta">${escapeHtml(v.channelName)} • ${escapeHtml((v.publishedAt || '').slice(0, 10))}</div>
+        </div>
+      `;
+      grid.appendChild(card);
+    }
+    container.appendChild(grid);
+  }
+
+  const footer = document.createElement('div');
+  footer.className = 'message-footer';
+
+  for (const src of (sources || []).slice(0, 4)) {
+    const a = document.createElement('a');
+    a.className = 'source-link';
+    a.href = src.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = src.title;
+    footer.appendChild(a);
+  }
+
+  const speakBtn = document.createElement('button');
+  speakBtn.type = 'button';
+  speakBtn.className = 'speak-btn';
+  speakBtn.textContent = '🔊 Speak';
+  speakBtn.addEventListener('click', () => speakText(text, bcp47));
+  footer.appendChild(speakBtn);
+
+  container.appendChild(footer);
+}
+
+function appendMessage(opts) {
+  const created = createMessageElement(opts);
+  el.chatMessages.appendChild(created.wrapper);
   el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+  return created;
 }
 
 function getPlatformLogoSvg(platform = '') {
@@ -264,7 +374,7 @@ function openChannelModal(ch) {
       </div>`
         )
         .join('')
-    : '<p class="item-sub">Click "Sync Live Data" to load latest videos from this channel RSS feed.</p>';
+    : '<p class="item-sub">Click "Sync" to load latest videos from this channel RSS feed.</p>';
 
   el.modalBody.innerHTML = `
     <div>
@@ -305,18 +415,187 @@ function renderChannels(kb) {
         ${ch.status === 'active' ? 'Active' : 'Legacy/Dub'}
       </span>
     `;
-    div.addEventListener('click', () => openChannelModal(ch));
+    div.addEventListener('click', () => {
+      closeMobileDrawer();
+      openChannelModal(ch);
+    });
     el.channelsList.appendChild(div);
   }
+}
+
+function renderAnalytics(kb) {
+  if (!kb) return;
+  const channels = kb.youtube?.channels || [];
+  const withStats = channels.filter((c) => c.statistics?.subscriberCount);
+  const totalSubs = withStats.reduce((sum, c) => sum + Number(c.statistics.subscriberCount || 0), 0);
+  const totalViews = withStats.reduce((sum, c) => sum + Number(c.statistics.viewCount || 0), 0);
+  const totalVideos = kb.youtube?.totalVideosCollected || 0;
+  const langChannels = channels.filter((c) => c.category === 'language').length;
+
+  el.analyticsSummary.innerHTML = `
+    <div class="stat-box"><strong>${(totalSubs / 1e6).toFixed(1)}M+</strong><span>Total Network Subs</span></div>
+    <div class="stat-box"><strong>${(totalViews / 1e9).toFixed(1)}B+</strong><span>Total Channel Views</span></div>
+    <div class="stat-box"><strong>${channels.length}</strong><span>Verified Channels (${langChannels} Lang)</span></div>
+    <div class="stat-box"><strong>${totalVideos}</strong><span>Latest Synced Videos</span></div>
+  `;
+
+  const topSubs = [...channels]
+    .sort((a, b) => Number(b.statistics?.subscriberCount || 0) - Number(a.statistics?.subscriberCount || 0))
+    .slice(0, 8);
+  const maxSub = Math.max(1, Number(topSubs[0]?.statistics?.subscriberCount || 1));
+
+  el.subsChart.innerHTML = topSubs
+    .map((ch) => {
+      const subs = Number(ch.statistics?.subscriberCount || 0);
+      const pct = Math.max(4, Math.round((subs / maxSub) * 100));
+      const label = subs ? `${(subs / 1e6).toFixed(1)}M` : `${ch.videos?.length || 0} vids`;
+      return `
+        <div class="bar-row">
+          <div class="bar-label-row"><span>${escapeHtml(ch.liveTitle || ch.name)}</span><span>${label}</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+        </div>`;
+    })
+    .join('');
+
+  const byLang = {};
+  for (const ch of channels) {
+    const lang = ch.languageName.split('(')[0].trim();
+    byLang[lang] = (byLang[lang] || 0) + 1;
+  }
+  const langEntries = Object.entries(byLang).sort((a, b) => b[1] - a[1]);
+  const maxLang = Math.max(1, langEntries[0]?.[1] || 1);
+
+  el.langsChart.innerHTML = langEntries
+    .map(([lang, count]) => {
+      const pct = Math.round((count / maxLang) * 100);
+      return `
+        <div class="bar-row">
+          <div class="bar-label-row"><span>${escapeHtml(lang)}</span><span>${count} channels</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+        </div>`;
+    })
+    .join('');
+}
+
+async function refreshThreads() {
+  if (!state.user) {
+    state.threads = [];
+    el.threadsList.innerHTML = '';
+    return;
+  }
+  try {
+    const res = await fetch('/api/chats');
+    if (!res.ok) return;
+    const data = await res.json();
+    state.threads = data.threads || [];
+    renderThreadsList();
+  } catch {
+    // Ignore transient errors
+  }
+}
+
+function renderThreadsList() {
+  el.threadsList.innerHTML = '';
+  if (state.threads.length === 0) {
+    el.threadsList.innerHTML = '<p class="item-sub">No saved chats yet. Ask a question to start.</p>';
+    return;
+  }
+
+  for (const t of state.threads) {
+    const div = document.createElement('div');
+    div.className = `thread-item${t.id === state.currentThreadId ? ' active' : ''}`;
+    div.innerHTML = `
+      <div class="thread-title" title="${escapeHtml(t.title)}">${escapeHtml(t.title)}</div>
+      <button class="thread-del-btn" type="button" title="Delete chat">✕</button>
+    `;
+
+    div.querySelector('.thread-title').addEventListener('click', () => loadThread(t.id));
+    div.querySelector('.thread-del-btn').addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await fetch(`/api/chats/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
+      if (state.currentThreadId === t.id) startNewChat();
+      await refreshThreads();
+    });
+    el.threadsList.appendChild(div);
+  }
+}
+
+async function loadThread(threadId) {
+  const res = await fetch(`/api/chats/${encodeURIComponent(threadId)}`);
+  if (!res.ok) return;
+  const data = await res.json();
+  const thread = data.thread;
+  if (!thread) return;
+
+  state.currentThreadId = thread.id;
+  state.history = (thread.messages || []).map((m) => ({ role: m.role, content: m.content }));
+  el.chatMessages.innerHTML = '';
+
+  for (const m of thread.messages || []) {
+    appendMessage({
+      role: m.role === 'assistant' ? 'bot' : 'user',
+      text: m.content,
+      languageName: m.meta?.languageName || '',
+      bcp47: m.meta?.bcp47 || 'en-US',
+      dir: m.meta?.dir || 'ltr',
+      videos: m.meta?.videos || [],
+      sources: m.meta?.sources || [],
+      mode: m.meta?.mode || ''
+    });
+  }
+
+  renderThreadsList();
+  switchStage('chat');
+  closeMobileDrawer();
+}
+
+function startNewChat() {
+  state.currentThreadId = null;
+  state.history = [];
+  el.chatMessages.innerHTML = `
+    <div class="message bot">
+      <div class="message-meta">
+        <span class="sender">${escapeHtml(el.brandTitle?.textContent || DEFAULT_BRAND_TITLE)}</span>
+        <span class="lang-tag">New Conversation</span>
+      </div>
+      <div class="message-body">
+        <p>Started a new chat! Ask anything about MrBeast in <strong>any language</strong> by typing or tapping <strong>🎤 Speak</strong>.</p>
+      </div>
+    </div>`;
+  renderThreadsList();
+  closeMobileDrawer();
+}
+
+function openMobileDrawer() {
+  el.sidebarDrawer?.classList.add('open');
+  el.drawerBackdrop?.classList.remove('hidden');
+}
+
+function closeMobileDrawer() {
+  el.sidebarDrawer?.classList.remove('open');
+  el.drawerBackdrop?.classList.add('hidden');
+}
+
+function switchStage(stageName) {
+  document.querySelectorAll('.stage-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.stage === stageName);
+  });
+  document.querySelectorAll('.stage-panel').forEach((p) => p.classList.add('hidden'));
+  const target = document.getElementById(`stage-${stageName}`);
+  if (target) target.classList.remove('hidden');
+  if (stageName === 'analytics' && state.kb) renderAnalytics(state.kb);
 }
 
 function showView(viewName) {
   if (viewName === 'workspace' && state.user) {
     el.homeView.classList.add('hidden');
     el.workspaceView.classList.remove('hidden');
+    el.mobileDrawerBtn?.classList.remove('hidden');
   } else {
+    closeMobileDrawer();
     el.workspaceView.classList.add('hidden');
     el.homeView.classList.remove('hidden');
+    el.mobileDrawerBtn?.classList.add('hidden');
   }
 }
 
@@ -370,17 +649,19 @@ function renderAuthState() {
   } else if (el.userAvatarImg) {
     el.userAvatarImg.classList.add('hidden');
   }
+
+  if (el.managePortalBtn) {
+    el.managePortalBtn.classList.toggle('hidden', !(user.stripeCustomerId && state.paymentMode === 'stripe'));
+  }
 }
 
 function openBillingModal(customDesc = null) {
   const user = state.user;
   const q = user?.quota || {};
 
-  if (q.limitReached) {
-    el.billingModalTitle.textContent = 'Free Limit Crossed — Upgrade Your Plan';
-  } else {
-    el.billingModalTitle.textContent = 'Upgrade Your Mr. Beast Bot Plan';
-  }
+  el.billingModalTitle.textContent = q.limitReached
+    ? 'Free Limit Crossed — Upgrade Your Plan'
+    : 'Upgrade Your Mr. Beast Bot Plan';
 
   if (customDesc) {
     el.billingModalDesc.textContent = customDesc;
@@ -469,6 +750,7 @@ async function handleGoogleCredentialResponse(response) {
     }
     state.user = data.user;
     renderAuthState();
+    await refreshThreads();
     showView('workspace');
   } catch (err) {
     el.authError.textContent = err.message || 'Google Sign-In failed.';
@@ -495,7 +777,7 @@ function initGoogleSignInButton() {
         size: 'large',
         shape: 'pill',
         text: 'continue_with',
-        width: 340
+        width: Math.min(330, window.innerWidth - 70)
       });
       el.googleGisBtn.classList.remove('hidden');
       el.googleFallbackBtn.classList.add('hidden');
@@ -524,6 +806,7 @@ async function refreshAuthMe() {
 
   renderAuthState();
   initGoogleSignInButton();
+  if (state.user) await refreshThreads();
 }
 
 async function refreshHealthAndKb() {
@@ -533,40 +816,39 @@ async function refreshHealthAndKb() {
   state.kb = kb;
 
   if (health.capabilities?.geminiAi) {
-    el.aiModePill.textContent = 'AI: Gemini 3.5 Flash (All Languages)';
+    el.aiModePill.textContent = 'AI: Gemini 3.5 Flash';
     el.aiModePill.className = 'pill pill-success';
   } else if (health.capabilities?.openAi) {
-    el.aiModePill.textContent = 'AI: OpenAI GPT-4o-mini (All Languages)';
+    el.aiModePill.textContent = 'AI: GPT-4o-mini';
     el.aiModePill.className = 'pill pill-success';
   } else {
-    el.aiModePill.textContent = 'AI: Local Multilingual RAG';
+    el.aiModePill.textContent = 'AI: Local RAG';
     el.aiModePill.className = 'pill pill-accent';
   }
 
   if (kb.lastSyncedAt) {
-    el.syncStatusPill.textContent = `Synced ${kb.youtube.syncedChannels}/${kb.youtube.totalChannels} YT • ${kb.youtube.totalVideosCollected} videos`;
+    el.syncStatusPill.textContent = `Synced ${kb.youtube.syncedChannels}/17 YT • ${kb.youtube.totalVideosCollected} vids`;
     el.syncStatusPill.className = 'pill pill-success';
   } else {
-    el.syncStatusPill.textContent = 'Seed mode — Click Sync Live Data';
+    el.syncStatusPill.textContent = 'Seed mode';
     el.syncStatusPill.className = 'pill pill-muted';
   }
 
   renderPlatforms(kb);
   renderChannels(kb);
+  renderAnalytics(kb);
 }
 
 async function syncLiveData() {
   el.syncBtn.disabled = true;
-  el.syncBtn.textContent = 'Syncing 17 channels...';
+  el.syncBtn.textContent = 'Syncing...';
   try {
     const res = await fetch('/api/sync', { method: 'POST' });
     const data = await res.json();
-    if (data.ok) {
-      await refreshHealthAndKb();
-    }
+    if (data.ok) await refreshHealthAndKb();
   } finally {
     el.syncBtn.disabled = false;
-    el.syncBtn.innerHTML = '<span class="btn-icon">⟳</span> Sync Live Data';
+    el.syncBtn.innerHTML = '<span class="btn-icon">⟳</span> <span class="sync-label">Sync</span>';
   }
 }
 
@@ -576,75 +858,168 @@ async function sendChatMessage(messageText, overrideLang = null) {
     return;
   }
 
+  switchStage('chat');
   const selectedLang = overrideLang || el.languageSelect.value || 'auto';
   appendMessage({ role: 'user', text: messageText });
   el.sendBtn.disabled = true;
 
+  const botMsg = appendMessage({ role: 'bot', text: 'Thinking...', languageName: '...' });
+  let streamedText = '';
+
   try {
-    const res = await fetch('/api/chat', {
+    const res = await fetch('/api/chat/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message: messageText,
         language: selectedLang,
+        threadId: state.currentThreadId,
         history: state.history
       })
     });
-    const data = await res.json();
 
     if (res.status === 401) {
+      botMsg.wrapper.remove();
       state.user = null;
       renderAuthState();
       return;
     }
 
     if (res.status === 402) {
+      const data = await res.json();
       if (data.quota && state.user) {
         state.user.quota = data.quota;
         renderAuthState();
       }
+      botMsg.body.innerHTML = formatMessageHtml(data.error);
       openBillingModal(data.error);
-      appendMessage({ role: 'bot', text: data.error });
       return;
     }
 
-    if (!res.ok) {
-      appendMessage({ role: 'bot', text: data.error || 'Error generating response.' });
+    if (!res.ok || !res.body) {
+      botMsg.body.innerHTML = formatMessageHtml('Error generating response.');
       return;
     }
 
-    if (data.quota && state.user) {
-      state.user.quota = data.quota;
-      renderAuthState();
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalPayload = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const jsonStr = line.slice(5).trim();
+        if (!jsonStr) continue;
+        try {
+          const evt = JSON.parse(jsonStr);
+          if (evt.type === 'delta') {
+            streamedText += evt.text;
+            botMsg.body.innerHTML = formatMessageHtml(streamedText);
+            el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+          } else if (evt.type === 'done') {
+            finalPayload = evt;
+          } else if (evt.type === 'error') {
+            botMsg.body.innerHTML = formatMessageHtml(evt.error || 'Streaming failed.');
+          }
+        } catch {
+          // Ignore partial line
+        }
+      }
     }
 
-    el.detectedLangPill.textContent = `Detected: ${data.languageName} (${data.detectedLanguage})`;
-    state.history.push({ role: 'user', content: messageText });
-    state.history.push({ role: 'assistant', content: data.reply });
+    if (finalPayload) {
+      if (finalPayload.quota && state.user) {
+        state.user.quota = finalPayload.quota;
+        renderAuthState();
+      }
+      if (finalPayload.threadId) {
+        state.currentThreadId = finalPayload.threadId;
+        refreshThreads();
+      }
 
-    appendMessage({
-      role: 'bot',
-      text: data.reply,
-      languageName: `${data.nativeName || data.languageName}`,
-      bcp47: data.bcp47,
-      dir: data.dir,
-      sources: data.sources || [],
-      mode: data.mode
-    });
+      el.detectedLangPill.textContent = `${finalPayload.languageName} (${finalPayload.detectedLanguage})`;
+      if (finalPayload.dir === 'rtl') botMsg.wrapper.setAttribute('dir', 'rtl');
 
-    if (el.ttsToggle.checked) {
-      speakText(data.reply, data.bcp47);
+      const botName = el.brandTitle?.textContent || DEFAULT_BRAND_TITLE;
+      botMsg.meta.innerHTML = `
+        <span class="sender">${escapeHtml(botName)} (${escapeHtml(finalPayload.mode)})</span>
+        <span class="lang-tag">${escapeHtml(finalPayload.nativeName || finalPayload.languageName)}</span>
+      `;
+      botMsg.body.innerHTML = formatMessageHtml(finalPayload.reply);
+      populateBotExtras(botMsg.extras, {
+        text: finalPayload.reply,
+        bcp47: finalPayload.bcp47,
+        videos: finalPayload.videos || [],
+        sources: finalPayload.sources || []
+      });
+
+      state.history.push({ role: 'user', content: messageText });
+      state.history.push({ role: 'assistant', content: finalPayload.reply });
+
+      if (el.ttsToggle.checked) {
+        speakText(finalPayload.reply, finalPayload.bcp47, () => {
+          if (el.handsfreeToggle?.checked && !state.isRecording) {
+            startVoiceRecognition();
+          }
+        });
+      }
     }
   } finally {
     el.sendBtn.disabled = false;
   }
 }
 
+function startVoiceRecognition() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition || state.isRecording) return;
+
+  stopCurrentAudio();
+  const recognition = new SpeechRecognition();
+  const chosen = state.languages.find((l) => l.code === el.languageSelect.value);
+  recognition.lang = chosen && chosen.code !== 'auto' ? chosen.bcp47 : navigator.language || 'en-US';
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+
+  state.recognition = recognition;
+  state.isRecording = true;
+  el.micBtn.classList.add('recording');
+  el.micLabel.textContent = 'Listening...';
+
+  recognition.onresult = (event) => {
+    const transcript = event.results?.[0]?.[0]?.transcript || '';
+    if (transcript) {
+      el.chatInput.value = '';
+      sendChatMessage(transcript);
+    }
+  };
+
+  recognition.onerror = () => {
+    state.isRecording = false;
+    el.micBtn.classList.remove('recording');
+    el.micLabel.textContent = 'Speak';
+  };
+
+  recognition.onend = () => {
+    state.isRecording = false;
+    el.micBtn.classList.remove('recording');
+    el.micLabel.textContent = 'Speak';
+  };
+
+  recognition.start();
+}
+
 function setupVoiceInput() {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
     el.micBtn.disabled = true;
-    el.micLabel.textContent = 'No Mic API';
+    el.micLabel.textContent = 'No Mic';
     return;
   }
 
@@ -653,40 +1028,134 @@ function setupVoiceInput() {
       state.recognition.stop();
       return;
     }
+    startVoiceRecognition();
+  });
+}
 
-    const recognition = new SpeechRecognition();
-    const chosen = state.languages.find((l) => l.code === el.languageSelect.value);
-    recognition.lang = chosen && chosen.code !== 'auto' ? chosen.bcp47 : navigator.language || 'en-US';
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
+function setupStudioAndTrivia() {
+  document.querySelectorAll('.stage-tab').forEach((btn) => {
+    btn.addEventListener('click', () => switchStage(btn.dataset.stage));
+  });
 
-    state.recognition = recognition;
-    state.isRecording = true;
-    el.micBtn.classList.add('recording');
-    el.micLabel.textContent = 'Listening...';
+  el.analyzerForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    el.analyzerBtn.disabled = true;
+    el.analyzerOutput.classList.remove('hidden');
+    el.analyzerOutput.innerHTML = 'Analyzing MrBeast title formulas...';
 
-    recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript || '';
-      if (transcript) {
-        el.chatInput.value = transcript;
-        sendChatMessage(transcript);
-        el.chatInput.value = '';
+    try {
+      const res = await fetch('/api/creator/analyze-titles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          niche: el.analyzerNiche.value.trim(),
+          language: el.languageSelect.value || 'en'
+        })
+      });
+      const data = await res.json();
+      el.analyzerOutput.innerHTML = res.ok
+        ? formatMessageHtml(data.analysis)
+        : `<p class="form-error">${escapeHtml(data.error)}</p>`;
+    } finally {
+      el.analyzerBtn.disabled = false;
+    }
+  });
+
+  el.localizerForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const targetLanguages = Array.from(document.querySelectorAll('.lang-checkboxes input:checked')).map((c) => c.value);
+    if (targetLanguages.length === 0) return;
+
+    el.localizerBtn.disabled = true;
+    el.localizerOutput.classList.remove('hidden');
+    el.localizerOutput.innerHTML = 'Localizing into selected languages...';
+
+    try {
+      const res = await fetch('/api/creator/localize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: el.localizerTitle.value.trim(),
+          description: el.localizerDesc.value.trim(),
+          targetLanguages
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        el.localizerOutput.innerHTML = `<p class="form-error">${escapeHtml(data.error)}</p>`;
+        return;
       }
-    };
 
-    recognition.onerror = () => {
-      state.isRecording = false;
-      el.micBtn.classList.remove('recording');
-      el.micLabel.textContent = 'Speak';
-    };
+      el.localizerOutput.innerHTML = (data.localizations || [])
+        .map(
+          (item) => `
+          <div class="loc-item">
+            <strong>${escapeHtml(item.languageName)} (${escapeHtml(item.code)})</strong>
+            <div>${escapeHtml(item.title)}</div>
+            ${item.description ? `<span class="item-sub">${escapeHtml(item.description)}</span>` : ''}
+            ${item.hook ? `<span class="item-sub"><em>Hook:</em> ${escapeHtml(item.hook)}</span>` : ''}
+          </div>`
+        )
+        .join('');
+    } finally {
+      el.localizerBtn.disabled = false;
+    }
+  });
 
-    recognition.onend = () => {
-      state.isRecording = false;
-      el.micBtn.classList.remove('recording');
-      el.micLabel.textContent = 'Speak';
-    };
+  el.triviaStartBtn?.addEventListener('click', loadNextTrivia);
+}
 
-    recognition.start();
+async function loadNextTrivia() {
+  el.triviaBox.innerHTML = '<p class="item-sub">Generating verified MrBeast trivia...</p>';
+  const res = await fetch('/api/trivia/next', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ language: el.languageSelect.value || 'en' })
+  });
+  const q = await res.json();
+  if (!res.ok) {
+    el.triviaBox.innerHTML = `<p class="form-error">${escapeHtml(q.error)}</p>`;
+    return;
+  }
+
+  state.currentTrivia = q;
+  el.triviaBox.innerHTML = `
+    <p><strong>${escapeHtml(q.question)}</strong></p>
+    <div class="trivia-options">
+      ${(q.options || [])
+        .map((opt, idx) => `<button class="btn trivia-opt" data-idx="${idx}" type="button">${escapeHtml(opt)}</button>`)
+        .join('')}
+    </div>
+    <div id="trivia-feedback" class="hidden"></div>
+  `;
+
+  el.triviaBox.querySelectorAll('.trivia-opt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const chosen = Number(btn.dataset.idx);
+      const isRight = chosen === q.correctIndex;
+      el.triviaBox.querySelectorAll('.trivia-opt').forEach((b) => {
+        b.disabled = true;
+        const idx = Number(b.dataset.idx);
+        if (idx === q.correctIndex) b.classList.add('correct');
+        else if (idx === chosen) b.classList.add('wrong');
+      });
+
+      if (isRight) {
+        state.triviaScore += 10;
+        state.triviaStreak += 1;
+      } else {
+        state.triviaStreak = 0;
+      }
+      el.triviaScorePill.textContent = `Score: ${state.triviaScore} • Streak: ${state.triviaStreak}`;
+
+      const fb = document.getElementById('trivia-feedback');
+      fb.classList.remove('hidden');
+      fb.innerHTML = `
+        <p><strong>${isRight ? '✅ Correct!' : '❌ Not quite!'}</strong> ${escapeHtml(q.explanation || '')}</p>
+        <button id="trivia-next-btn" class="btn btn-primary" type="button">Next Question →</button>
+      `;
+      document.getElementById('trivia-next-btn').addEventListener('click', loadNextTrivia);
+    });
   });
 }
 
@@ -845,6 +1314,7 @@ function setupAuthAndBilling() {
 
       state.user = data.user;
       renderAuthState();
+      await refreshThreads();
       showView('workspace');
     } finally {
       el.authSubmitBtn.disabled = false;
@@ -859,6 +1329,7 @@ function setupAuthAndBilling() {
     await fetch('/api/auth/logout', { method: 'POST' });
     state.user = null;
     state.history = [];
+    state.currentThreadId = null;
     renderAuthState();
   });
 
@@ -872,13 +1343,20 @@ function setupAuthAndBilling() {
   el.payBasicBtn.addEventListener('click', () => startCheckout('basic'));
   el.payProBtn.addEventListener('click', () => startCheckout('pro'));
 
+  el.managePortalBtn?.addEventListener('click', async () => {
+    const res = await fetch('/api/billing/portal', { method: 'POST' });
+    const data = await res.json();
+    if (data.portalUrl) window.location.href = data.portalUrl;
+    else alert(data.error || 'Unable to open billing portal.');
+  });
+
   el.googleFallbackBtn?.addEventListener('click', () => {
     if (state.googleClientId && window.google?.accounts?.id) {
       window.google.accounts.id.prompt();
       return;
     }
     el.authError.textContent =
-      'Google Sign-In requires GOOGLE_CLIENT_ID in environment variables (Google Cloud OAuth Client ID for Web).';
+      'Google Sign-In requires GOOGLE_CLIENT_ID in environment variables.';
     el.authError.classList.remove('hidden');
   });
 
@@ -896,6 +1374,12 @@ async function init() {
   el.themeSelect?.addEventListener('change', (e) => applyTheme(e.target.value));
   setupLogoSystem();
   setupAuthAndBilling();
+  setupStudioAndTrivia();
+
+  el.mobileDrawerBtn?.addEventListener('click', openMobileDrawer);
+  el.drawerCloseBtn?.addEventListener('click', closeMobileDrawer);
+  el.drawerBackdrop?.addEventListener('click', closeMobileDrawer);
+  el.newChatBtn?.addEventListener('click', startNewChat);
 
   const langRes = await fetch('/api/languages');
   const langJson = await langRes.json();

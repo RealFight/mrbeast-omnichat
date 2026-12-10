@@ -108,23 +108,32 @@ async function fetchXProfileAndTweets(bearerToken) {
 
 async function fetchInstagramData(token, igAccountId) {
   try {
-    const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(igAccountId)}?fields=username,followers_count,media_count,media.limit(10){caption,permalink,timestamp}&access_token=${encodeURIComponent(token)}`;
+    const fields =
+      'business_discovery.username(mrbeast){username,name,biography,followers_count,follows_count,media_count,media.limit(10){caption,permalink,timestamp,like_count,comments_count}}';
+    const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(igAccountId)}?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(token)}`;
     const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
     if (!res.ok) {
       return { syncState: 'api-error', note: `Meta IG API HTTP ${res.status}`, posts: [] };
     }
     const json = await res.json();
+    const bd = json.business_discovery;
+    if (!bd) {
+      return { syncState: 'api-error', note: 'business_discovery data missing for @mrbeast.', posts: [] };
+    }
     return {
       syncState: 'live-api',
+      bio: bd.biography || null,
       metrics: {
-        followers: json.followers_count || null,
-        mediaCount: json.media_count || null
+        followers: bd.followers_count || null,
+        mediaCount: bd.media_count || null
       },
-      posts: (json.media?.data || []).map((m) => ({
+      posts: (bd.media?.data || []).map((m) => ({
         id: m.id,
         text: m.caption || '',
         createdAt: m.timestamp,
-        url: m.permalink
+        url: m.permalink,
+        likes: m.like_count ?? null,
+        comments: m.comments_count ?? null
       }))
     };
   } catch (err) {
