@@ -1049,20 +1049,91 @@ body[data-theme="light-peach"] {
   border-color: var(--accent);
 }
 
-/* Creator Studio, Analytics, Trivia */
+/* Creator Studio, Analytics, Trivia, Admin */
 .studio-view,
 .analytics-view,
-.trivia-view {
+.trivia-view,
+.admin-view {
   padding: 16px;
   overflow-y: auto;
   gap: 14px;
 }
 
 .studio-grid,
-.analytics-charts-grid {
+.analytics-charts-grid,
+.admin-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 14px;
+}
+
+.admin-badge {
+  background: rgba(109, 40, 217, 0.12);
+  color: #5b21b6;
+  border-color: rgba(109, 40, 217, 0.3);
+}
+
+.form-success {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.admin-users-list,
+.admin-payments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-user-row,
+.admin-payment-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+}
+
+.admin-user-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.admin-user-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+
+.admin-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-select {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--text);
+  padding: 5px 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.admin-btn-xs {
+  padding: 5px 9px;
+  font-size: 0.76rem;
 }
 
 .studio-card {
@@ -1472,6 +1543,7 @@ body[data-theme="light-peach"] {
   .billing-options,
   .studio-grid,
   .analytics-charts-grid,
+  .admin-grid,
   .trivia-options {
     grid-template-columns: 1fr;
   }

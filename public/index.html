@@ -259,6 +259,7 @@
           <button class="stage-tab" data-stage="studio" type="button">🎬 Creator Studio</button>
           <button class="stage-tab" data-stage="analytics" type="button">📊 Analytics</button>
           <button class="stage-tab" data-stage="trivia" type="button">🎯 Beast Trivia</button>
+          <button id="stage-admin-btn" class="stage-tab hidden" data-stage="admin" type="button">🛡️ Admin</button>
           <button id="workspace-upgrade-btn" class="btn btn-subtle upgrade-cta" type="button">⚡ Upgrade ($25 / $45)</button>
         </div>
 
@@ -395,6 +396,49 @@
             <div id="trivia-box" class="trivia-box">
               <button id="trivia-start-btn" class="btn btn-primary" type="button">Start Trivia Challenge</button>
             </div>
+          </section>
+        </div>
+
+        <!-- TAB 5: ADMIN CONSOLE -->
+        <div id="stage-admin" class="stage-panel admin-view hidden">
+          <div id="admin-stats" class="analytics-summary"></div>
+
+          <div class="admin-grid">
+            <section class="studio-card">
+              <div class="panel-header">
+                <h3>🛡️ Admin Password Security</h3>
+                <span class="badge admin-badge">Admin Account</span>
+              </div>
+              <p class="item-sub">Update your Admin password anytime. Google Sign-In stays enabled for your Admin email.</p>
+              <form id="admin-password-form" class="auth-form">
+                <div class="form-field">
+                  <label for="admin-curr-pass">Current Password</label>
+                  <input id="admin-curr-pass" type="password" required placeholder="Current password" />
+                </div>
+                <div class="form-field">
+                  <label for="admin-new-pass">New Password (min 8 chars)</label>
+                  <input id="admin-new-pass" type="password" minlength="8" required placeholder="New strong password" />
+                </div>
+                <p id="admin-pass-msg" class="item-sub hidden"></p>
+                <button id="admin-pass-btn" class="btn btn-primary" type="submit">Update Admin Password</button>
+              </form>
+            </section>
+
+            <section class="studio-card">
+              <div class="panel-header">
+                <h3>💳 Recent Upgrades &amp; Payments</h3>
+                <button id="admin-refresh-btn" class="btn btn-subtle" type="button">⟳ Refresh</button>
+              </div>
+              <div id="admin-payments-list" class="admin-payments-list"></div>
+            </section>
+          </div>
+
+          <section class="studio-card">
+            <div class="panel-header">
+              <h3>👥 Users &amp; Creators Directory</h3>
+              <span id="admin-storage-badge" class="badge">Storage</span>
+            </div>
+            <div id="admin-users-list" class="admin-users-list"></div>
           </section>
         </div>
       </section>

@@ -39,6 +39,32 @@ function verifyPassword(password, storedHash) {
 
 function computeUsageAndNormalize(user, now = new Date()) {
   let dirty = false;
+  const todayKey = getTodayKey(now);
+
+  if (user.isAdmin || user.role === 'admin') {
+    if (!user.isAdmin) {
+      user.isAdmin = true;
+      dirty = true;
+    }
+    if (user.tier !== 'pro') {
+      user.tier = 'pro';
+      dirty = true;
+    }
+    return {
+      dirty,
+      quota: {
+        tier: 'pro',
+        planLabel: 'Admin (Unlimited)',
+        used: Number(user.dailyChats?.[todayKey] || 0),
+        limit: 'unlimited',
+        remaining: 'unlimited',
+        limitType: 'unlimited',
+        resetAt: null,
+        limitReached: false
+      }
+    };
+  }
+
   const activePaidTier =
     (user.tier === 'basic' || user.tier === 'pro') &&
     (!user.subscriptionExpiresAt || new Date(user.subscriptionExpiresAt) > now)
@@ -63,7 +89,6 @@ function computeUsageAndNormalize(user, now = new Date()) {
     }
   }
 
-  const todayKey = getTodayKey(now);
   let quota;
 
   if (activePaidTier === 'pro') {
@@ -130,6 +155,7 @@ function formatSanitizedUser(user, quota) {
     name: user.name,
     email: user.email,
     role: user.role,
+    isAdmin: Boolean(user.isAdmin || user.role === 'admin'),
     tier: quota.tier,
     authProvider: user.authProvider || 'password',
     picture: user.picture || null,
@@ -145,7 +171,16 @@ function formatSanitizedUser(user, quota) {
  * - Uses PostgreSQL when databaseUrl (DATABASE_URL) is configured (ideal for Render Postgres / Neon / Supabase).
  * - Falls back cleanly to local JSON storage (data/users-db.json) when DATABASE_URL is absent.
  */
-export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride = null, databaseUrl = process.env.DATABASE_URL || '') {
+export function createUsersStore(
+  dbPath = USERS_DB_PATH,
+  sessionSecretOverride = null,
+  databaseUrl = process.env.DATABASE_URL || '',
+  {
+    adminEmail = process.env.ADMIN_EMAIL || process.env.OWNER_EMAIL || '',
+    adminPassword = process.env.ADMIN_PASSWORD || ''
+  } = {}
+) {
+  const normalizedAdminEmail = String(adminEmail || '').trim().toLowerCase();
   const usePostgres = Boolean(databaseUrl);
   let pool = null;
   let pgSecret = null;
@@ -180,75 +215,127 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
     fs.writeFileSync(dbPath, JSON.stringify(jsonState, null, 2), 'utf8');
   }
 
+  async function ensureSeededAdmin() {
+    if (!normalizedAdminEmail) return;
+    let admin = !usePostgres
+      ? jsonState.users.find((u) => u.email === normalizedAdminEmail) || null
+      : rowToUser((await pool.query('SELECT * FROM users WHERE email = $1 LIMIT 1', [normalizedAdminEmail])).rows[0]);
+
+    if (!admin) {
+      admin = {
+        id: crypto.randomUUID(),
+        email: normalizedAdminEmail,
+        name: 'Site Admin',
+        role: 'admin',
+        isAdmin: true,
+        tier: 'pro',
+        authProvider: adminPassword ? 'password' : 'google',
+        googleSub: null,
+        picture: null,
+        passwordHash: adminPassword ? hashPassword(adminPassword) : null,
+        stripeCustomerId: null,
+        subscriptionExpiresAt: null,
+        permanentChatsUsed: 0,
+        weeklyChatsUsed: 0,
+        weeklyWindowStartedAt: new Date().toISOString(),
+        dailyChats: {},
+        createdAt: new Date().toISOString()
+      };
+      await insertNewUser(admin);
+      return;
+    }
+
+    let changed = false;
+    if (!admin.isAdmin || admin.role !== 'admin' || admin.tier !== 'pro') {
+      admin.isAdmin = true;
+      admin.role = 'admin';
+      admin.tier = 'pro';
+      admin.subscriptionExpiresAt = null;
+      changed = true;
+    }
+    if (adminPassword && !admin.passwordHash) {
+      admin.passwordHash = hashPassword(adminPassword);
+      changed = true;
+    }
+    if (changed) {
+      await persistUserChanges(admin);
+    }
+  }
+
   async function init() {
     if (initPromise) return initPromise;
     initPromise = (async () => {
-      if (!usePostgres) return;
-      const needsSsl = !databaseUrl.includes('localhost') && !databaseUrl.includes('127.0.0.1');
-      pool = new Pool({
-        connectionString: databaseUrl,
-        ssl: needsSsl ? { rejectUnauthorized: false } : false
-      });
+      if (usePostgres) {
+        const needsSsl = !databaseUrl.includes('localhost') && !databaseUrl.includes('127.0.0.1');
+        pool = new Pool({
+          connectionString: databaseUrl,
+          ssl: needsSsl ? { rejectUnauthorized: false } : false
+        });
 
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS app_meta (
-          key TEXT PRIMARY KEY,
-          value TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS users (
-          id TEXT PRIMARY KEY,
-          email TEXT UNIQUE NOT NULL,
-          name TEXT NOT NULL,
-          role TEXT NOT NULL DEFAULT 'user',
-          tier TEXT NOT NULL DEFAULT 'free',
-          auth_provider TEXT NOT NULL DEFAULT 'password',
-          google_sub TEXT,
-          picture TEXT,
-          password_hash TEXT,
-          stripe_customer_id TEXT,
-          subscription_expires_at TIMESTAMPTZ,
-          permanent_chats_used INTEGER NOT NULL DEFAULT 0,
-          weekly_chats_used INTEGER NOT NULL DEFAULT 0,
-          weekly_window_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          daily_chats JSONB NOT NULL DEFAULT '{}'::jsonb,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-        CREATE TABLE IF NOT EXISTS payments (
-          id TEXT PRIMARY KEY,
-          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          plan TEXT NOT NULL,
-          amount_usd NUMERIC NOT NULL,
-          provider TEXT NOT NULL,
-          reference TEXT,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-        CREATE TABLE IF NOT EXISTS chat_threads (
-          id TEXT PRIMARY KEY,
-          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          title TEXT NOT NULL,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-        CREATE TABLE IF NOT EXISTS chat_messages (
-          id TEXT PRIMARY KEY,
-          thread_id TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
-          role TEXT NOT NULL,
-          content TEXT NOT NULL,
-          meta JSONB NOT NULL DEFAULT '{}'::jsonb,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-      `);
+        await pool.query(`
+          CREATE TABLE IF NOT EXISTS app_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            email TEXT UNIQUE NOT NULL,
+            name TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'user',
+            is_admin BOOLEAN NOT NULL DEFAULT FALSE,
+            tier TEXT NOT NULL DEFAULT 'free',
+            auth_provider TEXT NOT NULL DEFAULT 'password',
+            google_sub TEXT,
+            picture TEXT,
+            password_hash TEXT,
+            stripe_customer_id TEXT,
+            subscription_expires_at TIMESTAMPTZ,
+            permanent_chats_used INTEGER NOT NULL DEFAULT 0,
+            weekly_chats_used INTEGER NOT NULL DEFAULT 0,
+            weekly_window_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            daily_chats JSONB NOT NULL DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
+          CREATE TABLE IF NOT EXISTS payments (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            plan TEXT NOT NULL,
+            amount_usd NUMERIC NOT NULL,
+            provider TEXT NOT NULL,
+            reference TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+          CREATE TABLE IF NOT EXISTS chat_threads (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+          CREATE TABLE IF NOT EXISTS chat_messages (
+            id TEXT PRIMARY KEY,
+            thread_id TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+        `);
 
-      const secRes = await pool.query("SELECT value FROM app_meta WHERE key = 'session_secret'");
-      if (secRes.rows[0]?.value) {
-        pgSecret = secRes.rows[0].value;
-      } else {
-        pgSecret = crypto.randomBytes(32).toString('hex');
-        await pool.query(
-          "INSERT INTO app_meta (key, value) VALUES ('session_secret', $1) ON CONFLICT (key) DO NOTHING",
-          [pgSecret]
-        );
+        const secRes = await pool.query("SELECT value FROM app_meta WHERE key = 'session_secret'");
+        if (secRes.rows[0]?.value) {
+          pgSecret = secRes.rows[0].value;
+        } else {
+          pgSecret = crypto.randomBytes(32).toString('hex');
+          await pool.query(
+            "INSERT INTO app_meta (key, value) VALUES ('session_secret', $1) ON CONFLICT (key) DO NOTHING",
+            [pgSecret]
+          );
+        }
       }
+
+      await ensureSeededAdmin();
     })();
     return initPromise;
   }
@@ -260,6 +347,7 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
       email: row.email,
       name: row.name,
       role: row.role,
+      isAdmin: Boolean(row.is_admin || row.role === 'admin'),
       tier: row.tier,
       authProvider: row.auth_provider,
       googleSub: row.google_sub,
@@ -318,18 +406,20 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
     }
     await pool.query(
       `UPDATE users SET
-        name=$2, role=$3, tier=$4, auth_provider=$5, google_sub=$6, picture=$7,
-        stripe_customer_id=$8, subscription_expires_at=$9, permanent_chats_used=$10,
-        weekly_chats_used=$11, weekly_window_started_at=$12, daily_chats=$13
+        name=$2, role=$3, is_admin=$4, tier=$5, auth_provider=$6, google_sub=$7, picture=$8,
+        password_hash=$9, stripe_customer_id=$10, subscription_expires_at=$11, permanent_chats_used=$12,
+        weekly_chats_used=$13, weekly_window_started_at=$14, daily_chats=$15
        WHERE id=$1`,
       [
         user.id,
         user.name,
         user.role,
+        Boolean(user.isAdmin || user.role === 'admin'),
         user.tier,
         user.authProvider || 'password',
         user.googleSub || null,
         user.picture || null,
+        user.passwordHash || null,
         user.stripeCustomerId || null,
         user.subscriptionExpiresAt || null,
         user.permanentChatsUsed || 0,
@@ -384,15 +474,16 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
     }
     await pool.query(
       `INSERT INTO users (
-        id, email, name, role, tier, auth_provider, google_sub, picture, password_hash,
+        id, email, name, role, is_admin, tier, auth_provider, google_sub, picture, password_hash,
         stripe_customer_id, subscription_expires_at, permanent_chats_used, weekly_chats_used,
         weekly_window_started_at, daily_chats, created_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
       [
         user.id,
         user.email,
         user.name,
         user.role,
+        Boolean(user.isAdmin || user.role === 'admin'),
         user.tier,
         user.authProvider || 'password',
         user.googleSub || null,
@@ -425,11 +516,15 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
       if (!existing || !verifyPassword(password, existing.passwordHash)) {
         throw new Error('Invalid email or password.');
       }
-      if (cleanRole !== existing.role) {
+      if (!existing.isAdmin && existing.role !== 'admin' && cleanRole !== existing.role) {
         existing.role = cleanRole;
         await persistUserChanges(existing);
       }
       return { user: existing, token: signSessionToken(existing.id) };
+    }
+
+    if (normalizedAdminEmail && normalizedEmail === normalizedAdminEmail) {
+      throw new Error('This Admin email is reserved. Please use Sign In or Continue with Google.');
     }
 
     if (existing) {
@@ -441,6 +536,7 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
       email: normalizedEmail,
       name: String(name || normalizedEmail.split('@')[0]).trim(),
       role: cleanRole,
+      isAdmin: false,
       tier: 'free',
       authProvider: 'password',
       passwordHash: hashPassword(password),
@@ -462,14 +558,21 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
     if (!normalizedEmail) {
       throw new Error('Google account did not return an email address.');
     }
-    const cleanRole = role === 'creator' ? 'creator' : 'user';
+    const isAdminEmail = Boolean(normalizedAdminEmail && normalizedEmail === normalizedAdminEmail);
+    const cleanRole = isAdminEmail ? 'admin' : role === 'creator' ? 'creator' : 'user';
     let user = await findByEmail(normalizedEmail);
 
     if (user) {
       user.googleSub = googleSub || user.googleSub;
       user.picture = picture || user.picture || null;
       user.authProvider = user.passwordHash ? `${user.authProvider || 'password'}+google` : 'google';
-      if (cleanRole !== user.role) user.role = cleanRole;
+      if (isAdminEmail || user.isAdmin || user.role === 'admin') {
+        user.isAdmin = true;
+        user.role = 'admin';
+        user.tier = 'pro';
+      } else if (cleanRole !== user.role) {
+        user.role = cleanRole;
+      }
       await persistUserChanges(user);
       return { user, token: signSessionToken(user.id) };
     }
@@ -479,7 +582,8 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
       email: normalizedEmail,
       name: String(name || normalizedEmail.split('@')[0]).trim(),
       role: cleanRole,
-      tier: 'free',
+      isAdmin: isAdminEmail,
+      tier: isAdminEmail ? 'pro' : 'free',
       authProvider: 'google',
       googleSub,
       picture,
@@ -703,6 +807,89 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
     return res.rowCount > 0;
   }
 
+  async function listAllUsersAndPayments() {
+    await init();
+    const rawUsers = !usePostgres
+      ? jsonState.users
+      : (await pool.query('SELECT * FROM users ORDER BY created_at DESC')).rows.map(rowToUser);
+    const users = await Promise.all(rawUsers.map((u) => sanitizeUser(u)));
+    const payments = !usePostgres
+      ? [...jsonState.payments].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 50)
+      : (await pool.query('SELECT * FROM payments ORDER BY created_at DESC LIMIT 50')).rows.map((p) => ({
+          id: p.id,
+          userId: p.user_id,
+          plan: p.plan,
+          amountUsd: Number(p.amount_usd),
+          provider: p.provider,
+          reference: p.reference,
+          createdAt: new Date(p.created_at).toISOString()
+        }));
+
+    return { users, payments };
+  }
+
+  async function adminUpdateUser(targetUserId, { role, tier, resetQuota = false } = {}, now = new Date()) {
+    const user = await findById(targetUserId);
+    if (!user) throw new Error('User not found.');
+
+    if (role && ['user', 'creator', 'admin'].includes(role)) {
+      user.role = role;
+      user.isAdmin = role === 'admin';
+      if (user.isAdmin) user.tier = 'pro';
+    }
+    if (tier && ['free', 'basic', 'pro'].includes(tier) && !user.isAdmin) {
+      user.tier = tier;
+      if (tier === 'free') {
+        user.subscriptionExpiresAt = null;
+      } else {
+        const exp = new Date(now);
+        exp.setDate(exp.getDate() + 30);
+        user.subscriptionExpiresAt = exp.toISOString();
+      }
+    }
+    if (resetQuota) {
+      user.permanentChatsUsed = 0;
+      user.weeklyChatsUsed = 0;
+      user.weeklyWindowStartedAt = now.toISOString();
+      user.dailyChats = {};
+    }
+
+    await persistUserChanges(user);
+    return sanitizeUser(user, now);
+  }
+
+  async function adminDeleteUser(targetUserId, actingAdminId) {
+    await init();
+    if (targetUserId === actingAdminId) {
+      throw new Error('You cannot delete your own active Admin account.');
+    }
+    if (!usePostgres) {
+      const idx = jsonState.users.findIndex((u) => u.id === targetUserId);
+      if (idx === -1) return false;
+      jsonState.users.splice(idx, 1);
+      jsonState.threads = jsonState.threads.filter((t) => t.userId !== targetUserId);
+      saveJsonToDisk();
+      return true;
+    }
+    const res = await pool.query('DELETE FROM users WHERE id = $1', [targetUserId]);
+    return res.rowCount > 0;
+  }
+
+  async function changePassword(userId, { currentPassword = '', newPassword }) {
+    const user = await findById(userId);
+    if (!user) throw new Error('User not found.');
+    if (!newPassword || String(newPassword).length < 6) {
+      throw new Error('New password must be at least 6 characters.');
+    }
+    if (user.passwordHash && !verifyPassword(currentPassword, user.passwordHash)) {
+      throw new Error('Current password is incorrect.');
+    }
+    user.passwordHash = hashPassword(newPassword);
+    user.authProvider = user.authProvider?.includes('google') ? 'password+google' : 'password';
+    await persistUserChanges(user);
+    return sanitizeUser(user);
+  }
+
   async function close() {
     if (pool) await pool.end();
   }
@@ -724,6 +911,10 @@ export function createUsersStore(dbPath = USERS_DB_PATH, sessionSecretOverride =
     listChatThreads,
     getChatThread,
     appendChatExchange,
-    deleteChatThread
+    deleteChatThread,
+    listAllUsersAndPayments,
+    adminUpdateUser,
+    adminDeleteUser,
+    changePassword
   };
 }

@@ -117,7 +117,10 @@ export function createAppServer({
 } = {}) {
   let kbCache = loadKnowledgeBase();
   let syncInProgress = null;
-  const usersStore = createUsersStore(usersDbPath, env.SESSION_SECRET || null, databaseUrl);
+  const usersStore = createUsersStore(usersDbPath, env.SESSION_SECRET || null, databaseUrl, {
+    adminEmail: env.ADMIN_EMAIL || env.OWNER_EMAIL || '',
+    adminPassword: env.ADMIN_PASSWORD || ''
+  });
 
   const stopScheduler = enableAutoSync
     ? startAutoSyncScheduler({
@@ -135,6 +138,19 @@ export function createAppServer({
     const userId = usersStore.verifySessionToken(token);
     if (!userId) return null;
     return usersStore.findById(userId);
+  }
+
+  async function requireAdmin(req, res) {
+    const currentUser = await getAuthenticatedUser(req);
+    if (!currentUser) {
+      sendJson(res, 401, { error: 'Sign in required.' });
+      return null;
+    }
+    if (!currentUser.isAdmin && currentUser.role !== 'admin') {
+      sendJson(res, 403, { error: 'Admin access required.' });
+      return null;
+    }
+    return currentUser;
   }
 
   const server = http.createServer(async (req, res) => {
@@ -243,6 +259,68 @@ export function createAppServer({
           );
         } catch (err) {
           return sendJson(res, 401, { error: err.message });
+        }
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/auth/change-password') {
+        const currentUser = await getAuthenticatedUser(req);
+        if (!currentUser) return sendJson(res, 401, { error: 'Sign in required.' });
+        const body = await readJsonBody(req);
+        try {
+          const updated = await usersStore.changePassword(currentUser.id, {
+            currentPassword: body.currentPassword || '',
+            newPassword: body.newPassword
+          });
+          return sendJson(res, 200, { ok: true, user: updated });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      // Admin Management Routes
+      if (req.method === 'GET' && url.pathname === '/api/admin/overview') {
+        const currentUser = await requireAdmin(req, res);
+        if (!currentUser) return;
+        const data = await usersStore.listAllUsersAndPayments();
+        const stats = {
+          totalUsers: data.users.length,
+          admins: data.users.filter((u) => u.isAdmin).length,
+          creators: data.users.filter((u) => u.role === 'creator').length,
+          regularUsers: data.users.filter((u) => u.role === 'user').length,
+          basicSubscribers: data.users.filter((u) => u.tier === 'basic').length,
+          proSubscribers: data.users.filter((u) => u.tier === 'pro' && !u.isAdmin).length,
+          totalPaymentsUsd: data.payments.reduce((sum, p) => sum + Number(p.amountUsd || 0), 0),
+          storageDriver: usersStore.isPostgres ? 'PostgreSQL' : 'Local JSON'
+        };
+        return sendJson(res, 200, { stats, users: data.users, payments: data.payments });
+      }
+
+      if (req.method === 'PATCH' && url.pathname.startsWith('/api/admin/users/')) {
+        const currentUser = await requireAdmin(req, res);
+        if (!currentUser) return;
+        const targetId = url.pathname.slice('/api/admin/users/'.length);
+        const body = await readJsonBody(req);
+        try {
+          const updated = await usersStore.adminUpdateUser(targetId, {
+            role: body.role,
+            tier: body.tier,
+            resetQuota: Boolean(body.resetQuota)
+          });
+          return sendJson(res, 200, { ok: true, user: updated });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      if (req.method === 'DELETE' && url.pathname.startsWith('/api/admin/users/')) {
+        const currentUser = await requireAdmin(req, res);
+        if (!currentUser) return;
+        const targetId = url.pathname.slice('/api/admin/users/'.length);
+        try {
+          const ok = await usersStore.adminDeleteUser(targetId, currentUser.id);
+          return sendJson(res, 200, { ok });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
         }
       }
 

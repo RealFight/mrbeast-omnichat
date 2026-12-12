@@ -129,7 +129,20 @@ const el = {
   langsChart: document.getElementById('langs-chart'),
   triviaScorePill: document.getElementById('trivia-score-pill'),
   triviaBox: document.getElementById('trivia-box'),
-  triviaStartBtn: document.getElementById('trivia-start-btn')
+  triviaStartBtn: document.getElementById('trivia-start-btn'),
+
+  // Admin Console
+  stageAdminBtn: document.getElementById('stage-admin-btn'),
+  adminStats: document.getElementById('admin-stats'),
+  adminStorageBadge: document.getElementById('admin-storage-badge'),
+  adminPasswordForm: document.getElementById('admin-password-form'),
+  adminCurrPass: document.getElementById('admin-curr-pass'),
+  adminNewPass: document.getElementById('admin-new-pass'),
+  adminPassMsg: document.getElementById('admin-pass-msg'),
+  adminPassBtn: document.getElementById('admin-pass-btn'),
+  adminRefreshBtn: document.getElementById('admin-refresh-btn'),
+  adminUsersList: document.getElementById('admin-users-list'),
+  adminPaymentsList: document.getElementById('admin-payments-list')
 };
 
 function escapeHtml(str = '') {
@@ -584,6 +597,7 @@ function switchStage(stageName) {
   const target = document.getElementById(`stage-${stageName}`);
   if (target) target.classList.remove('hidden');
   if (stageName === 'analytics' && state.kb) renderAnalytics(state.kb);
+  if (stageName === 'admin' && state.user?.isAdmin) loadAdminOverview();
 }
 
 function showView(viewName) {
@@ -608,6 +622,10 @@ function renderAuthState() {
     el.navHomeBtn.classList.add('hidden');
     el.navChatBtn.classList.add('hidden');
     el.logoutBtn.classList.add('hidden');
+    el.stageAdminBtn?.classList.add('hidden');
+    if (!document.getElementById('stage-admin')?.classList.contains('hidden')) {
+      switchStage('chat');
+    }
     showView('home');
     return;
   }
@@ -618,12 +636,21 @@ function renderAuthState() {
   el.navHomeBtn.classList.remove('hidden');
   el.navChatBtn.classList.remove('hidden');
   el.logoutBtn.classList.remove('hidden');
+  el.stageAdminBtn?.classList.toggle('hidden', !user.isAdmin);
+  el.homeUpgradeBtn?.classList.toggle('hidden', Boolean(user.isAdmin));
+  el.workspaceUpgradeBtn?.classList.toggle('hidden', Boolean(user.isAdmin));
+  if (!user.isAdmin && !document.getElementById('stage-admin')?.classList.contains('hidden')) {
+    switchStage('chat');
+  }
 
   const q = user.quota || {};
   let quotaLabel = '';
   let resetLabel = '';
 
-  if (q.tier === 'pro') {
+  if (user.isAdmin) {
+    quotaLabel = `${q.used || 0} chats today • Unlimited (Admin)`;
+    resetLabel = 'Administrator account — full access & user management unlocked.';
+  } else if (q.tier === 'pro') {
     quotaLabel = `${q.used || 0} chats today • Unlimited (Pro)`;
   } else if (q.tier === 'basic') {
     quotaLabel = `${q.used || 0} / ${q.limit || 100} chats today (Basic)`;
@@ -639,9 +666,12 @@ function renderAuthState() {
   el.homeQuotaText.textContent = quotaLabel;
   el.homeResetText.textContent = resetLabel;
 
-  el.homePlanBadge.textContent = q.planLabel || (user.role === 'creator' ? 'Free Creator' : 'Free User');
+  el.homePlanBadge.textContent = user.isAdmin
+    ? '🛡️ Admin (Unlimited)'
+    : (q.planLabel || (user.role === 'creator' ? 'Free Creator' : 'Free User'));
+  el.homePlanBadge.classList.toggle('admin-badge', Boolean(user.isAdmin));
   el.welcomeUserTitle.textContent = `Welcome, ${user.name}`;
-  el.welcomeUserMeta.textContent = `${user.email} • Role: ${user.role.toUpperCase()}`;
+  el.welcomeUserMeta.textContent = `${user.email} • Role: ${(user.isAdmin ? 'ADMIN' : user.role).toUpperCase()}`;
 
   if (user.picture && el.userAvatarImg) {
     el.userAvatarImg.src = user.picture;
@@ -1264,7 +1294,7 @@ function updateAuthFormLabels() {
   const roleTitle = isCreator ? 'Creator (5 Permanent Free)' : 'User (10/Week Free)';
   el.authSubmitBtn.textContent = isRegister
     ? `Create ${roleTitle} Account & Start Free`
-    : `Sign In as ${roleTitle}`;
+    : 'Sign In to Account';
 }
 
 function setupAuthAndBilling() {
@@ -1363,6 +1393,172 @@ function setupAuthAndBilling() {
   updateAuthFormLabels();
 }
 
+async function loadAdminOverview() {
+  if (!state.user?.isAdmin || !el.adminUsersList) return;
+  el.adminUsersList.innerHTML = '<p class="item-sub">Loading users &amp; billing overview...</p>';
+
+  try {
+    const res = await fetch('/api/admin/overview');
+    const data = await res.json();
+    if (!res.ok) {
+      el.adminUsersList.innerHTML = `<p class="form-error">${escapeHtml(data.error || 'Unable to load admin overview.')}</p>`;
+      return;
+    }
+
+    const s = data.stats || {};
+    if (el.adminStats) {
+      el.adminStats.innerHTML = `
+        <div class="stat-box"><strong>${s.totalUsers || 0}</strong><span>Total Accounts</span></div>
+        <div class="stat-box"><strong>${s.creators || 0} / ${s.regularUsers || 0}</strong><span>Creators / Users</span></div>
+        <div class="stat-box"><strong>${(s.basicSubscribers || 0) + (s.proSubscribers || 0)}</strong><span>Paid Plans</span></div>
+        <div class="stat-box"><strong>$${s.totalPaymentsUsd || 0}</strong><span>Total Upgrades</span></div>
+      `;
+    }
+    if (el.adminStorageBadge) {
+      el.adminStorageBadge.textContent = s.storageDriver || 'JSON';
+    }
+
+    const users = data.users || [];
+    el.adminUsersList.innerHTML = users.length === 0
+      ? '<p class="item-sub">No accounts found.</p>'
+      : users.map((u) => {
+        const isSelf = u.id === state.user?.id;
+        const limitText = u.quota?.limit === 'unlimited' ? 'unlimited' : (u.quota?.limit ?? '-');
+        const usedText = `${u.quota?.used ?? 0}/${limitText}`;
+        return `
+          <div class="admin-user-row" data-user-id="${escapeHtml(u.id)}">
+            <div class="admin-user-meta">
+              <div class="admin-user-title">
+                <strong>${escapeHtml(u.name || u.email)}</strong>
+                ${u.isAdmin ? '<span class="badge admin-badge">🛡️ Admin</span>' : ''}
+                <span class="badge">${escapeHtml(u.tier.toUpperCase())}</span>
+                <span class="pill pill-muted">${escapeHtml(u.authProvider || 'local')}</span>
+              </div>
+              <span class="item-sub">${escapeHtml(u.email)} • Usage: ${escapeHtml(usedText)}</span>
+            </div>
+            <div class="admin-controls">
+              <select class="admin-select" data-field="role" aria-label="Role" ${isSelf ? 'disabled' : ''}>
+                <option value="user" ${u.role === 'user' ? 'selected' : ''}>User</option>
+                <option value="creator" ${u.role === 'creator' ? 'selected' : ''}>Creator</option>
+                <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
+              </select>
+              <select class="admin-select" data-field="tier" aria-label="Tier">
+                <option value="free" ${u.tier === 'free' ? 'selected' : ''}>Free</option>
+                <option value="basic" ${u.tier === 'basic' ? 'selected' : ''}>Basic ($25)</option>
+                <option value="pro" ${u.tier === 'pro' ? 'selected' : ''}>Pro ($45)</option>
+              </select>
+              <button class="btn btn-subtle admin-btn-xs" data-action="reset-quota" type="button">Reset Quota</button>
+              <button class="btn btn-subtle admin-btn-xs" data-action="delete" type="button" ${isSelf || u.isAdmin ? 'disabled' : ''}>Delete</button>
+            </div>
+          </div>`;
+      }).join('');
+
+    const payments = data.payments || [];
+    if (el.adminPaymentsList) {
+      el.adminPaymentsList.innerHTML = payments.length === 0
+        ? '<p class="item-sub">No payments recorded yet.</p>'
+        : payments.slice(0, 12).map((p) => `
+          <div class="admin-payment-row">
+            <div class="admin-user-meta">
+              <strong>$${escapeHtml(String(p.amountUsd || 0))} • ${escapeHtml((p.plan || '').toUpperCase())}</strong>
+              <span class="item-sub">${escapeHtml(p.provider || 'sandbox')} • ${(p.createdAt || '').slice(0, 10)}</span>
+            </div>
+            <span class="badge">${escapeHtml(p.status || 'completed')}</span>
+          </div>`).join('');
+    }
+  } catch (err) {
+    el.adminUsersList.innerHTML = `<p class="form-error">${escapeHtml(err.message || 'Admin load failed.')}</p>`;
+  }
+}
+
+function setupAdminConsole() {
+  el.adminRefreshBtn?.addEventListener('click', loadAdminOverview);
+
+  el.adminPasswordForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    el.adminPassMsg.classList.remove('hidden', 'form-error', 'form-success');
+    el.adminPassMsg.textContent = 'Updating password...';
+    el.adminPassBtn.disabled = true;
+
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPassword: el.adminCurrPass.value,
+          newPassword: el.adminNewPass.value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        el.adminPassMsg.classList.add('form-error');
+        el.adminPassMsg.textContent = data.error || 'Could not update password.';
+        return;
+      }
+      el.adminPassMsg.classList.add('form-success');
+      el.adminPassMsg.textContent = 'Admin password updated successfully!';
+      el.adminPasswordForm.reset();
+    } catch (err) {
+      el.adminPassMsg.classList.add('form-error');
+      el.adminPassMsg.textContent = err.message || 'Could not update password.';
+    } finally {
+      el.adminPassBtn.disabled = false;
+    }
+  });
+
+  el.adminUsersList?.addEventListener('change', async (e) => {
+    const select = e.target.closest('.admin-select');
+    if (!select) return;
+    const row = select.closest('.admin-user-row');
+    const userId = row?.dataset.userId;
+    if (!userId) return;
+
+    select.disabled = true;
+    try {
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [select.dataset.field]: select.value })
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        alert(data.error || 'Update failed.');
+      }
+      await loadAdminOverview();
+    } finally {
+      select.disabled = false;
+    }
+  });
+
+  el.adminUsersList?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const row = btn.closest('.admin-user-row');
+    const userId = row?.dataset.userId;
+    if (!userId) return;
+
+    btn.disabled = true;
+    try {
+      if (btn.dataset.action === 'reset-quota') {
+        await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ resetQuota: true })
+        });
+      } else if (btn.dataset.action === 'delete') {
+        const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const data = await res.json();
+          alert(data.error || 'Delete failed.');
+        }
+      }
+      await loadAdminOverview();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
 async function init() {
   let savedTheme = DEFAULT_THEME;
   try {
@@ -1375,6 +1571,7 @@ async function init() {
   setupLogoSystem();
   setupAuthAndBilling();
   setupStudioAndTrivia();
+  setupAdminConsole();
 
   el.mobileDrawerBtn?.addEventListener('click', openMobileDrawer);
   el.drawerCloseBtn?.addEventListener('click', closeMobileDrawer);

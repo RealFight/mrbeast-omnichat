@@ -289,3 +289,140 @@ test('POST /api/auth/google verifies token, creates user with selected role, and
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Admin account seeding, reservation guard, RBAC, user management, password change, and Google Admin sign-in', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mrbeast-admin-test-'));
+  const tmpUsersDb = path.join(tmpDir, 'users-db.json');
+  const adminEmail = 'divkrshgaming@gmail.com';
+  const adminPass = 'InitialAdminPass123!';
+
+  const server = createAppServer({
+    env: {
+      ADMIN_EMAIL: adminEmail,
+      ADMIN_PASSWORD: adminPass,
+      GOOGLE_CLIENT_ID: 'test-client-id.apps.googleusercontent.com'
+    },
+    usersDbPath: tmpUsersDb,
+    databaseUrl: '',
+    verifyGoogleToken: async () => ({
+      sub: 'google-admin-sub',
+      email: adminEmail,
+      name: 'Divkrsh Admin',
+      picture: 'https://example.com/admin.png'
+    })
+  });
+
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Public registration with reserved ADMIN_EMAIL is rejected
+    const hijackRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Hijacker',
+        email: adminEmail,
+        password: 'password123',
+        role: 'user'
+      })
+    });
+    assert.equal(hijackRes.status, 400);
+
+    // 2. Regular user can register, receives 403 on admin endpoints
+    const regUserRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Regular Fan',
+        email: 'fan@example.com',
+        password: 'password123',
+        role: 'user'
+      })
+    });
+    assert.equal(regUserRes.status, 201);
+    const fanData = await regUserRes.json();
+    const fanCookie = regUserRes.headers.get('set-cookie').split(';')[0];
+    assert.equal(fanData.user.isAdmin, false);
+
+    const unauthAdminRes = await fetch(`${baseUrl}/api/admin/overview`, {
+      headers: { Cookie: fanCookie }
+    });
+    assert.equal(unauthAdminRes.status, 403);
+
+    // 3. Seeded Admin logs in with email + ADMIN_PASSWORD
+    const adminLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: adminEmail, password: adminPass })
+    });
+    assert.equal(adminLoginRes.status, 200);
+    const adminLoginData = await adminLoginRes.json();
+    const adminCookie = adminLoginRes.headers.get('set-cookie').split(';')[0];
+    assert.equal(adminLoginData.user.isAdmin, true);
+    assert.equal(adminLoginData.user.role, 'admin');
+    assert.equal(adminLoginData.user.tier, 'pro');
+    assert.equal(adminLoginData.user.quota.limit, 'unlimited');
+
+    // 4. Admin overview lists seeded Admin + regular fan
+    const overviewRes = await fetch(`${baseUrl}/api/admin/overview`, {
+      headers: { Cookie: adminCookie }
+    });
+    assert.equal(overviewRes.status, 200);
+    const overview = await overviewRes.json();
+    assert.equal(overview.stats.totalUsers, 2);
+    assert.equal(overview.stats.admins, 1);
+
+    // 5. Admin updates fan user tier -> basic & resets quota
+    const patchRes = await fetch(`${baseUrl}/api/admin/users/${fanData.user.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ role: 'creator', tier: 'basic', resetQuota: true })
+    });
+    assert.equal(patchRes.status, 200);
+    const patched = await patchRes.json();
+    assert.equal(patched.user.role, 'creator');
+    assert.equal(patched.user.tier, 'basic');
+
+    // 6. Admin deletes non-admin user
+    const delRes = await fetch(`${baseUrl}/api/admin/users/${fanData.user.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: adminCookie }
+    });
+    assert.equal(delRes.status, 200);
+
+    // 7. Admin changes password and logs in with new password
+    const newPass = 'UpdatedBeastAdmin456!';
+    const chPassRes = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ currentPassword: adminPass, newPassword: newPass })
+    });
+    assert.equal(chPassRes.status, 200);
+
+    const reloginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: adminEmail, password: newPass })
+    });
+    assert.equal(reloginRes.status, 200);
+    assert.equal((await reloginRes.json()).user.isAdmin, true);
+
+    // 8. Google Sign-In for ADMIN_EMAIL also keeps/grants Admin privileges
+    const googleAdminRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: 'valid-google-jwt', role: 'user' })
+    });
+    assert.equal(googleAdminRes.status, 200);
+    const googleAdmin = await googleAdminRes.json();
+    assert.equal(googleAdmin.user.email, adminEmail);
+    assert.equal(googleAdmin.user.isAdmin, true);
+    assert.equal(googleAdmin.user.role, 'admin');
+    assert.equal(googleAdmin.user.quota.limit, 'unlimited');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
