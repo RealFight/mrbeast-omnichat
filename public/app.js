@@ -1698,6 +1698,12 @@ async function init() {
   if (state.kb && !state.kb.lastSyncedAt) {
     await syncLiveData();
   }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
 }
 
 init().catch(console.error);
