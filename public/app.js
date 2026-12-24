@@ -153,9 +153,14 @@ function escapeHtml(str = '') {
     .replace(/"/g, '&quot;');
 }
 
+function plural(count, singular, pluralForm = `${singular}s`) {
+  return `${count} ${Number(count) === 1 ? singular : pluralForm}`;
+}
+
 function formatMessageHtml(text = '') {
   const escaped = escapeHtml(text);
   const linked = escaped
+    .replace(/^---+\s*$/gm, '<hr class="msg-hr" />')
     .replace(/^### (.+)$/gm, '<strong>$1</strong>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/_([^_]+)_/g, '<em>$1</em>')
@@ -163,7 +168,11 @@ function formatMessageHtml(text = '') {
 
   return linked
     .split(/\n{2,}/)
-    .map((para) => `<p>${para.replace(/\n/g, '<br>')}</p>`)
+    .map((para) => {
+      const trimmed = para.trim();
+      if (trimmed === '<hr class="msg-hr" />') return trimmed;
+      return `<p>${para.replace(/\n/g, '<br>')}</p>`;
+    })
     .join('');
 }
 
@@ -414,18 +423,24 @@ function renderChannels(kb) {
     const div = document.createElement('div');
     div.className = 'channel-item';
     const videoCount = ch.videos?.length || 0;
-    const latestDate = ch.latestPublishedAt ? ch.latestPublishedAt.slice(0, 10) : 'Not synced';
+    const isConsolidated = ch.syncState === 'consolidated';
+    const latestDate = ch.latestPublishedAt
+      ? ch.latestPublishedAt.slice(0, 10)
+      : (isConsolidated ? 'Multi-audio on @MrBeast' : 'Not synced');
+    const subMeta = isConsolidated
+      ? `${escapeHtml(ch.languageName)} • Consolidated on @MrBeast`
+      : `${escapeHtml(ch.languageName)} • ${plural(videoCount, 'video')} • ${latestDate}`;
 
     div.innerHTML = `
       <div class="channel-left">
         <span class="platform-icon" aria-hidden="true">${getPlatformLogoSvg('youtube')}</span>
         <div>
           <div class="item-title">${escapeHtml(ch.liveTitle || ch.name)}</div>
-          <div class="item-sub">${escapeHtml(ch.languageName)} • ${videoCount} videos • ${latestDate}</div>
+          <div class="item-sub">${subMeta}</div>
         </div>
       </div>
       <span class="status-dot ${ch.syncState?.startsWith('live') ? 'status-live' : 'status-dir'}">
-        ${ch.status === 'active' ? 'Active' : 'Legacy/Dub'}
+        ${ch.status === 'active' ? 'Active' : (isConsolidated ? 'Multi-Audio' : 'Legacy/Dub')}
       </span>
     `;
     div.addEventListener('click', () => {
@@ -444,11 +459,12 @@ function renderAnalytics(kb) {
   const totalViews = withStats.reduce((sum, c) => sum + Number(c.statistics.viewCount || 0), 0);
   const totalVideos = kb.youtube?.totalVideosCollected || 0;
   const langChannels = channels.filter((c) => c.category === 'language').length;
+  const uniqueLangs = new Set(channels.map((c) => c.language)).size;
 
   el.analyticsSummary.innerHTML = `
     <div class="stat-box"><strong>${(totalSubs / 1e6).toFixed(1)}M+</strong><span>Total Network Subs</span></div>
     <div class="stat-box"><strong>${(totalViews / 1e9).toFixed(1)}B+</strong><span>Total Channel Views</span></div>
-    <div class="stat-box"><strong>${channels.length}</strong><span>Verified Channels (${langChannels} Lang)</span></div>
+    <div class="stat-box"><strong>${channels.length}</strong><span>Verified (${uniqueLangs} Langs, ${langChannels} Dubs)</span></div>
     <div class="stat-box"><strong>${totalVideos}</strong><span>Latest Synced Videos</span></div>
   `;
 
@@ -483,7 +499,7 @@ function renderAnalytics(kb) {
       const pct = Math.round((count / maxLang) * 100);
       return `
         <div class="bar-row">
-          <div class="bar-label-row"><span>${escapeHtml(lang)}</span><span>${count} channels</span></div>
+          <div class="bar-label-row"><span>${escapeHtml(lang)}</span><span>${plural(count, 'channel')}</span></div>
           <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
         </div>`;
     })
@@ -601,7 +617,9 @@ function switchStage(stageName) {
 }
 
 function showView(viewName) {
-  if (viewName === 'workspace' && state.user) {
+  const inWorkspace = viewName === 'workspace' && Boolean(state.user);
+  document.body.classList.toggle('in-workspace', inWorkspace);
+  if (inWorkspace) {
     el.homeView.classList.add('hidden');
     el.workspaceView.classList.remove('hidden');
     el.mobileDrawerBtn?.classList.remove('hidden');
@@ -644,25 +662,33 @@ function renderAuthState() {
   }
 
   const q = user.quota || {};
+  const usedToday = q.used || 0;
   let quotaLabel = '';
+  let shortQuotaLabel = '';
   let resetLabel = '';
 
   if (user.isAdmin) {
-    quotaLabel = `${q.used || 0} chats today • Unlimited (Admin)`;
+    quotaLabel = `${plural(usedToday, 'chat')} today • Unlimited (Admin)`;
+    shortQuotaLabel = `${plural(usedToday, 'chat')} • Unlimited`;
     resetLabel = 'Administrator account — full access & user management unlocked.';
   } else if (q.tier === 'pro') {
-    quotaLabel = `${q.used || 0} chats today • Unlimited (Pro)`;
+    quotaLabel = `${plural(usedToday, 'chat')} today • Unlimited (Pro)`;
+    shortQuotaLabel = `${plural(usedToday, 'chat')} • Unlimited`;
   } else if (q.tier === 'basic') {
-    quotaLabel = `${q.used || 0} / ${q.limit || 100} chats today (Basic)`;
+    quotaLabel = `${usedToday} / ${q.limit || 100} chats today (Basic)`;
+    shortQuotaLabel = `${usedToday}/${q.limit || 100} today`;
   } else if (user.role === 'creator') {
-    quotaLabel = `${q.used || 0} / ${q.limit || 5} permanent free chats`;
+    quotaLabel = `${usedToday} / ${q.limit || 5} permanent free chats`;
+    shortQuotaLabel = `${usedToday}/${q.limit || 5} free`;
     resetLabel = 'Creator free tier does not reset weekly.';
   } else {
-    quotaLabel = `${q.used || 0} / ${q.limit || 10} free chats this week`;
+    quotaLabel = `${usedToday} / ${q.limit || 10} free chats this week`;
+    shortQuotaLabel = `${usedToday}/${q.limit || 10} this week`;
     resetLabel = q.resetAt ? `1-week reset on ${q.resetAt.slice(0, 10)}` : '';
   }
 
-  el.quotaPill.textContent = quotaLabel;
+  el.quotaPill.textContent = shortQuotaLabel;
+  el.quotaPill.title = quotaLabel;
   el.homeQuotaText.textContent = quotaLabel;
   el.homeResetText.textContent = resetLabel;
 
@@ -789,28 +815,38 @@ async function handleGoogleCredentialResponse(response) {
 }
 
 function initGoogleSignInButton() {
-  if (!state.googleClientId) {
+  if (!state.googleClientId || !el.googleGisBtn) {
     el.googleGisBtn?.classList.add('hidden');
     el.googleFallbackBtn?.classList.remove('hidden');
     return;
   }
+  if (state.user) return;
 
   const tryRender = (attempts = 0) => {
     if (window.google?.accounts?.id) {
-      window.google.accounts.id.initialize({
-        client_id: state.googleClientId,
-        callback: handleGoogleCredentialResponse
-      });
-      el.googleGisBtn.innerHTML = '';
-      window.google.accounts.id.renderButton(el.googleGisBtn, {
-        theme: 'outline',
-        size: 'large',
-        shape: 'pill',
-        text: 'continue_with',
-        width: Math.min(300, Math.max(220, window.innerWidth - 96))
-      });
-      el.googleGisBtn.classList.remove('hidden');
-      el.googleFallbackBtn.classList.add('hidden');
+      try {
+        if (!state.googleGisInitialized) {
+          window.google.accounts.id.initialize({
+            client_id: state.googleClientId,
+            callback: handleGoogleCredentialResponse
+          });
+          state.googleGisInitialized = true;
+        }
+        el.googleGisBtn.classList.remove('hidden');
+        el.googleFallbackBtn?.classList.add('hidden');
+        el.googleGisBtn.innerHTML = '';
+        const btnWidth = Math.round(Math.min(300, Math.max(220, (el.googleGisBtn.parentElement?.clientWidth || window.innerWidth - 96))));
+        window.google.accounts.id.renderButton(el.googleGisBtn, {
+          theme: 'outline',
+          size: 'large',
+          shape: 'pill',
+          text: 'continue_with',
+          width: btnWidth
+        });
+      } catch {
+        el.googleGisBtn.classList.add('hidden');
+        el.googleFallbackBtn?.classList.remove('hidden');
+      }
     } else if (attempts < 20) {
       setTimeout(() => tryRender(attempts + 1), 250);
     }
@@ -846,7 +882,7 @@ async function refreshHealthAndKb() {
   state.kb = kb;
 
   if (health.capabilities?.geminiAi) {
-    el.aiModePill.textContent = 'AI: Gemini 3.5 Flash';
+    el.aiModePill.textContent = 'AI: Gemini 3.5 Lite';
     el.aiModePill.className = 'pill pill-success';
   } else if (health.capabilities?.openAi) {
     el.aiModePill.textContent = 'AI: GPT-4o-mini';
@@ -856,8 +892,19 @@ async function refreshHealthAndKb() {
     el.aiModePill.className = 'pill pill-accent';
   }
 
+  const heroVideosCount = document.getElementById('hero-videos-count');
+  if (heroVideosCount && kb.youtube?.totalVideosCollected) {
+    heroVideosCount.textContent = String(kb.youtube.totalVideosCollected);
+  }
+
   if (kb.lastSyncedAt) {
-    el.syncStatusPill.textContent = `Synced ${kb.youtube.syncedChannels}/17 YT • ${kb.youtube.totalVideosCollected} vids`;
+    const totalCh = kb.youtube.totalChannels || 17;
+    const syncedCh = kb.youtube.syncedChannels || 0;
+    const consolCh = kb.youtube.consolidatedChannels || 0;
+    el.syncStatusPill.textContent = `Synced ${syncedCh}/${totalCh} YT • ${kb.youtube.totalVideosCollected} vids`;
+    el.syncStatusPill.title = consolCh > 0
+      ? `${syncedCh} live RSS channels synced, ${consolCh} consolidated into @MrBeast multi-audio.`
+      : `${syncedCh} live RSS channels synced.`;
     el.syncStatusPill.className = 'pill pill-success';
   } else {
     el.syncStatusPill.textContent = 'Seed mode';
@@ -1360,7 +1407,15 @@ function setupAuthAndBilling() {
     state.user = null;
     state.history = [];
     state.currentThreadId = null;
+    el.authForm?.reset();
+    if (el.authEmail) el.authEmail.value = '';
+    if (el.authPassword) el.authPassword.value = '';
+    if (el.authName) el.authName.value = '';
+    el.authError?.classList.add('hidden');
+    state.authMode = 'login';
+    updateAuthFormLabels();
     renderAuthState();
+    initGoogleSignInButton();
   });
 
   el.homeUpgradeBtn.addEventListener('click', () => openBillingModal());
@@ -1407,10 +1462,12 @@ async function loadAdminOverview() {
 
     const s = data.stats || {};
     if (el.adminStats) {
+      const paidCount = (s.basicSubscribers || 0) + (s.proSubscribers || 0);
+      const adminLabel = s.admins ? ` (${s.admins} Admin)` : '';
       el.adminStats.innerHTML = `
         <div class="stat-box"><strong>${s.totalUsers || 0}</strong><span>Total Accounts</span></div>
         <div class="stat-box"><strong>${s.creators || 0} / ${s.regularUsers || 0}</strong><span>Creators / Users</span></div>
-        <div class="stat-box"><strong>${(s.basicSubscribers || 0) + (s.proSubscribers || 0)}</strong><span>Paid Plans</span></div>
+        <div class="stat-box"><strong>${paidCount}</strong><span>Paid Plans${adminLabel}</span></div>
         <div class="stat-box"><strong>$${s.totalPaymentsUsd || 0}</strong><span>Total Upgrades</span></div>
       `;
     }
@@ -1442,7 +1499,7 @@ async function loadAdminOverview() {
                 <option value="creator" ${u.role === 'creator' ? 'selected' : ''}>Creator</option>
                 <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
               </select>
-              <select class="admin-select" data-field="tier" aria-label="Tier">
+              <select class="admin-select" data-field="tier" aria-label="Tier" ${isSelf || u.isAdmin ? 'disabled' : ''}>
                 <option value="free" ${u.tier === 'free' ? 'selected' : ''}>Free</option>
                 <option value="basic" ${u.tier === 'basic' ? 'selected' : ''}>Basic ($25)</option>
                 <option value="pro" ${u.tier === 'pro' ? 'selected' : ''}>Pro ($45)</option>

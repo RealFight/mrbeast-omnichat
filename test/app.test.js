@@ -421,6 +421,16 @@ test('Admin account seeding, reservation guard, RBAC, user management, password 
     assert.equal(googleAdmin.user.isAdmin, true);
     assert.equal(googleAdmin.user.role, 'admin');
     assert.equal(googleAdmin.user.quota.limit, 'unlimited');
+    assert.equal(googleAdmin.user.authProvider, 'password+google');
+
+    // Second Google Sign-In must not duplicate authProvider (e.g. password+google+google)
+    const googleAdminRes2 = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: 'valid-google-jwt', role: 'user' })
+    });
+    assert.equal(googleAdminRes2.status, 200);
+    assert.equal((await googleAdminRes2.json()).user.authProvider, 'password+google');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });

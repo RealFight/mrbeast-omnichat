@@ -92,6 +92,7 @@ function buildSystemInstruction(langMeta, kb, chunks) {
   return [
     'You are Mr. Beast Bot, an accurate, helpful assistant grounded in verified data collected from MrBeast (Jimmy Donaldson) across YouTube (17 official channels including English and localized Spanish, Portuguese, Hindi, French, and Russian channels plus YouTube multi-language audio tracks), Instagram (@mrbeast), X/Twitter (@MrBeast), Facebook (MrBeast6000), Threads (@mrbeast), Twitch (mrbeast6000), Wikipedia/Wikidata, and official ventures (Feastables, Beast Philanthropy, Team Trees, Team Seas, MrBeast Store).',
     languageDirective,
+    'Always organize answers cleanly and concisely using Markdown headings, bullet lists, and clickable URLs. If the user asks for ALL social accounts and latest videos, briefly list EVERY verified social platform handle + URL (YouTube, Instagram, X, Facebook, Threads, Twitch) AND the top latest videos from each active YouTube channel so nothing is omitted or cut off.',
     'Only state facts present in the Verified Context below. If specific real-time metrics (such as Instagram/X post feeds without API credentials) are unavailable, transparently state that those platform API tokens are not currently configured while still providing the verified handle and URL.',
     `Last Knowledge Base Sync: ${kb.lastSyncedAt || 'Seed / Not synced yet'}`,
     '',
@@ -100,7 +101,7 @@ function buildSystemInstruction(langMeta, kb, chunks) {
   ].join('\n');
 }
 
-export async function callGemini(apiKey, systemInstruction, message, history = [], { maxOutputTokens = 900, temperature = 0.4 } = {}) {
+export async function callGemini(apiKey, systemInstruction, message, history = [], { maxOutputTokens = 2048, temperature = 0.4 } = {}) {
   const contents = [
     ...history.slice(-6).map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
@@ -109,35 +110,41 @@ export async function callGemini(apiKey, systemInstruction, message, history = [
     { role: 'user', parts: [{ text: message }] }
   ];
 
-  const models = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+  // Use fast non-thinking gemini-3.5-flash-lite first (avoids 50s thought latency & truncation)
+  const models = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
   let lastError = null;
 
   for (const model of models) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: systemInstruction }] },
-          contents,
-          generationConfig: { temperature, maxOutputTokens }
-        }),
-        signal: AbortSignal.timeout(25000)
-      }
-    );
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: systemInstruction }] },
+            contents,
+            generationConfig: { temperature, maxOutputTokens }
+          }),
+          signal: AbortSignal.timeout(25000)
+        }
+      );
 
-    if (!res.ok) {
-      lastError = new Error(`Gemini API HTTP ${res.status} (${model})`);
-      continue;
+      if (!res.ok) {
+        lastError = new Error(`Gemini API HTTP ${res.status} (${model})`);
+        continue;
+      }
+      const data = await res.json();
+      const parts = data.candidates?.[0]?.content?.parts || [];
+      const reply = parts.filter((p) => !p.thought && p.text).map((p) => p.text).join('').trim();
+      if (!reply) {
+        lastError = new Error(`Empty Gemini response (${model})`);
+        continue;
+      }
+      return { reply, model };
+    } catch (err) {
+      lastError = err;
     }
-    const data = await res.json();
-    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (!reply) {
-      lastError = new Error(`Empty Gemini response (${model})`);
-      continue;
-    }
-    return { reply, model };
   }
 
   throw lastError || new Error('Gemini API call failed');
@@ -152,59 +159,67 @@ async function streamGemini(apiKey, systemInstruction, message, history = [], on
     { role: 'user', parts: [{ text: message }] }
   ];
 
-  const models = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+  const models = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
   let lastError = null;
 
   for (const model of models) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: systemInstruction }] },
-          contents,
-          generationConfig: { temperature: 0.4, maxOutputTokens: 900 }
-        }),
-        signal: AbortSignal.timeout(30000)
-      }
-    );
-
-    if (!res.ok || !res.body) {
-      lastError = new Error(`Gemini Stream HTTP ${res.status} (${model})`);
-      continue;
-    }
-
-    const decoder = new TextDecoder();
-    let buffer = '';
     let fullText = '';
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: systemInstruction }] },
+            contents,
+            generationConfig: { temperature: 0.4, maxOutputTokens: 2048 }
+          }),
+          signal: AbortSignal.timeout(30000)
+        }
+      );
 
-    for await (const chunk of res.body) {
-      buffer += decoder.decode(chunk, { stream: true });
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() || '';
+      if (!res.ok || !res.body) {
+        lastError = new Error(`Gemini Stream HTTP ${res.status} (${model})`);
+        continue;
+      }
 
-      for (const line of lines) {
-        if (!line.startsWith('data:')) continue;
-        const jsonStr = line.slice(5).trim();
-        if (!jsonStr || jsonStr === '[DONE]') continue;
-        try {
-          const parsed = JSON.parse(jsonStr);
-          const partText = parsed.candidates?.[0]?.content?.parts?.[0]?.text || '';
-          if (partText) {
-            fullText += partText;
-            onDelta?.(partText);
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      for await (const chunk of res.body) {
+        buffer += decoder.decode(chunk, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          if (!line.startsWith('data:')) continue;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr || jsonStr === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(jsonStr);
+            const parts = parsed.candidates?.[0]?.content?.parts || [];
+            const partText = parts.filter((p) => !p.thought && p.text).map((p) => p.text).join('');
+            if (partText) {
+              fullText += partText;
+              onDelta?.(partText);
+            }
+          } catch {
+            // Ignore partial/malformed SSE chunk
           }
-        } catch {
-          // Ignore partial/malformed SSE chunk
         }
       }
-    }
 
-    if (fullText.trim()) {
-      return { reply: fullText.trim(), model };
+      if (fullText.trim()) {
+        return { reply: fullText.trim(), model };
+      }
+      lastError = new Error(`Empty Gemini stream (${model})`);
+    } catch (err) {
+      if (fullText.trim()) {
+        return { reply: fullText.trim(), model };
+      }
+      lastError = err;
     }
-    lastError = new Error(`Empty Gemini stream (${model})`);
   }
 
   throw lastError || new Error('Gemini stream failed');
@@ -247,39 +262,52 @@ export async function synthesizeSpeechWav({ text, env = process.env }) {
 
   if (!cleanText) throw new Error('Text is required for speech synthesis.');
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: cleanText }] }],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } }
+  const ttsModels = ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
+  let lastError = null;
+
+  for (const model of ttsModels) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: cleanText }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } }
+            }
+          }),
+          signal: AbortSignal.timeout(15000)
         }
-      }),
-      signal: AbortSignal.timeout(25000)
+      );
+
+      if (!res.ok) {
+        lastError = new Error(`Gemini TTS HTTP ${res.status} (${model})`);
+        continue;
+      }
+
+      const json = await res.json();
+      const inline = json.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      if (!inline?.data) {
+        lastError = new Error(`No audio data returned by Gemini TTS (${model}).`);
+        continue;
+      }
+
+      const rawBuf = Buffer.from(inline.data, 'base64');
+      if (inline.mimeType && inline.mimeType.includes('wav')) {
+        return rawBuf;
+      }
+      const rateMatch = String(inline.mimeType || '').match(/rate=(\d+)/);
+      const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+      return pcm16ToWavBuffer(rawBuf, sampleRate);
+    } catch (err) {
+      lastError = err;
     }
-  );
-
-  if (!res.ok) {
-    throw new Error(`Gemini TTS HTTP ${res.status}`);
   }
 
-  const json = await res.json();
-  const inline = json.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-  if (!inline?.data) {
-    throw new Error('No audio data returned by Gemini TTS.');
-  }
-
-  const rawBuf = Buffer.from(inline.data, 'base64');
-  if (inline.mimeType && inline.mimeType.includes('wav')) {
-    return rawBuf;
-  }
-  const rateMatch = String(inline.mimeType || '').match(/rate=(\d+)/);
-  const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-  return pcm16ToWavBuffer(rawBuf, sampleRate);
+  throw lastError || new Error('Gemini TTS failed.');
 }
 
 async function callOpenAI(apiKey, systemInstruction, message, history = []) {

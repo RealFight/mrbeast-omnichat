@@ -112,12 +112,13 @@ export async function collectYouTubeData(youtubeApiKey = process.env.YOUTUBE_API
       if (outcome.status === 'fulfilled') {
         results.push({ ...outcome.value, syncState: 'live-rss' });
       } else {
+        const isConsolidated = channel.status === 'consolidated-multi-audio';
         results.push({
           ...channel,
           liveTitle: channel.name,
           latestPublishedAt: null,
           videos: [],
-          syncState: 'error',
+          syncState: isConsolidated ? 'consolidated' : 'error',
           syncError: outcome.reason?.message || 'RSS fetch failed'
         });
       }
@@ -139,7 +140,8 @@ export async function collectYouTubeData(youtubeApiKey = process.env.YOUTUBE_API
     status: enrichment.usedApi ? 'live-api-and-rss' : 'live-rss',
     apiEnrichmentError: enrichment.error || null,
     totalChannels: results.length,
-    syncedChannels: results.filter((c) => c.syncState !== 'error').length,
+    syncedChannels: results.filter((c) => c.syncState === 'live-rss' || c.syncState === 'live-api-and-rss').length,
+    consolidatedChannels: results.filter((c) => c.syncState === 'consolidated').length,
     totalVideosCollected: results.reduce((sum, c) => sum + c.videos.length, 0),
     channels: results
   };

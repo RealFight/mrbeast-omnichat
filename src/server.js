@@ -287,7 +287,7 @@ export function createAppServer({
           admins: data.users.filter((u) => u.isAdmin).length,
           creators: data.users.filter((u) => u.role === 'creator').length,
           regularUsers: data.users.filter((u) => u.role === 'user').length,
-          basicSubscribers: data.users.filter((u) => u.tier === 'basic').length,
+          basicSubscribers: data.users.filter((u) => u.tier === 'basic' && !u.isAdmin).length,
           proSubscribers: data.users.filter((u) => u.tier === 'pro' && !u.isAdmin).length,
           totalPaymentsUsd: data.payments.reduce((sum, p) => sum + Number(p.amountUsd || 0), 0),
           storageDriver: usersStore.isPostgres ? 'PostgreSQL' : 'Local JSON'

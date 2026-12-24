@@ -157,7 +157,7 @@ function formatSanitizedUser(user, quota) {
     role: user.role,
     isAdmin: Boolean(user.isAdmin || user.role === 'admin'),
     tier: quota.tier,
-    authProvider: user.authProvider || 'password',
+    authProvider: [...new Set(String(user.authProvider || 'password').split('+').map((p) => p.trim()).filter(Boolean))].join('+') || 'password',
     picture: user.picture || null,
     stripeCustomerId: user.stripeCustomerId || null,
     subscriptionExpiresAt: user.subscriptionExpiresAt || null,
@@ -565,7 +565,15 @@ export function createUsersStore(
     if (user) {
       user.googleSub = googleSub || user.googleSub;
       user.picture = picture || user.picture || null;
-      user.authProvider = user.passwordHash ? `${user.authProvider || 'password'}+google` : 'google';
+      const providers = new Set(
+        String(user.authProvider || '')
+          .split('+')
+          .map((p) => p.trim())
+          .filter(Boolean)
+      );
+      if (user.passwordHash) providers.add('password');
+      providers.add('google');
+      user.authProvider = [...providers].join('+');
       if (isAdminEmail || user.isAdmin || user.role === 'admin') {
         user.isAdmin = true;
         user.role = 'admin';
@@ -885,7 +893,14 @@ export function createUsersStore(
       throw new Error('Current password is incorrect.');
     }
     user.passwordHash = hashPassword(newPassword);
-    user.authProvider = user.authProvider?.includes('google') ? 'password+google' : 'password';
+    const providers = new Set(
+      String(user.authProvider || '')
+        .split('+')
+        .map((p) => p.trim())
+        .filter(Boolean)
+    );
+    providers.add('password');
+    user.authProvider = [...providers].join('+');
     await persistUserChanges(user);
     return sanitizeUser(user);
   }

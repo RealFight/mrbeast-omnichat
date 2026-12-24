@@ -30,7 +30,7 @@ export async function generateCreatorTitleAnalysis({ kb, niche, language = 'en',
         'Analyze the real synced MrBeast titles provided and output: (1) 3 viral title formulas MrBeast uses, (2) 5 high-CTR custom title ideas tailored to the creator niche, and (3) a 10-second opening video hook script.'
       ].join('\n');
       const prompt = `Creator Niche / Idea: "${cleanNiche}"\n\nReal Synced MrBeast Titles:\n${sampleTitles.join('\n')}`;
-      const { reply, model } = await callGemini(env.GEMINI_API_KEY, sys, prompt, [], { maxOutputTokens: 1000 });
+      const { reply, model } = await callGemini(env.GEMINI_API_KEY, sys, prompt, [], { maxOutputTokens: 1500 });
       return { analysis: reply, mode: model, sampleCount: sampleTitles.length };
     } catch {
       // Fallback below
@@ -75,7 +75,7 @@ export async function localizeCreatorContent({ title, description = '', targetLa
         'Return ONLY valid JSON with key "localizations" as an array of { "code": string, "languageName": string, "title": string, "description": string, "hook": string }.'
       ].join('\n');
       const prompt = `Original Title: ${cleanTitle}\nOriginal Description: ${description || 'N/A'}\nTarget Languages: ${langs.map((l) => `${l.code} (${l.name})`).join(', ')}`;
-      const { reply, model } = await callGemini(env.GEMINI_API_KEY, sys, prompt, [], { maxOutputTokens: 1200, temperature: 0.3 });
+      const { reply, model } = await callGemini(env.GEMINI_API_KEY, sys, prompt, [], { maxOutputTokens: 1600, temperature: 0.3 });
       const jsonMatch = reply.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
         const parsed = JSON.parse(jsonMatch[0]);
@@ -144,7 +144,7 @@ export async function generateTriviaQuestion({ kb, language = 'en', env = proces
         `Write the question, 4 options, and explanation exclusively in ${langMeta.name} (${langMeta.nativeName}).`,
         'Return ONLY valid JSON: { "question": string, "options": [string, string, string, string], "correctIndex": number (0-3), "explanation": string }.'
       ].join('\n');
-      const { reply, model } = await callGemini(env.GEMINI_API_KEY, sys, `Create one verified multiple-choice trivia question using ONLY these facts:\n${contextLines}`, [], { maxOutputTokens: 500, temperature: 0.7 });
+      const { reply, model } = await callGemini(env.GEMINI_API_KEY, sys, `Create one verified multiple-choice trivia question using ONLY these facts:\n${contextLines}`, [], { maxOutputTokens: 800, temperature: 0.7 });
       const jsonMatch = reply.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
         const q = JSON.parse(jsonMatch[0]);
