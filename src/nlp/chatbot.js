@@ -254,11 +254,20 @@ export async function synthesizeSpeechWav({ text, env = process.env }) {
     throw new Error('GEMINI_API_KEY is required for neural cloud TTS.');
   }
 
-  const cleanText = String(text || '')
+  const rawClean = String(text || '')
+    .replace(/^---+\s*$/gm, ' ')
+    .replace(/^#+\s*/gm, '')
     .replace(/\*\*|_/g, '')
     .replace(/https?:\/\/\S+/g, '')
-    .trim()
-    .slice(0, 1200);
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Keep cloud TTS crisp (~350 chars at sentence boundary) so synthesis completes in ~3-6s without 502 timeouts
+  let cleanText = rawClean.slice(0, 350);
+  if (rawClean.length > 350) {
+    const lastStop = Math.max(cleanText.lastIndexOf('.'), cleanText.lastIndexOf('!'), cleanText.lastIndexOf('?'));
+    if (lastStop > 120) cleanText = cleanText.slice(0, lastStop + 1);
+  }
 
   if (!cleanText) throw new Error('Text is required for speech synthesis.');
 
